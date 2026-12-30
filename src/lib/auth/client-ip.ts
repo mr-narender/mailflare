@@ -35,3 +35,16 @@ export function getClientIp(request: Request): string | null {
 function headerValue(request: Request, name: string): string | null {
 	return request.headers.get(name)?.trim() || null;
 }
+
+/** An IPv4 address, or the first 64 bits of an IPv6 one, so a client cannot dodge the limit by rotating addresses in its /64. */
+export function ipBucket(ip: string): string {
+	const text = ip.trim().replace(/^\[|\]$/g, "").replace(/%.*$/, "").toLowerCase();
+	const mapped = text.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/);
+	if (mapped) return mapped[1];
+	if (!text.includes(":")) return text;
+	const [head, tail = ""] = text.split("::");
+	const left = head ? head.split(":") : [];
+	const right = tail ? tail.split(":") : [];
+	const groups = text.includes("::") ? [...left, ...Array(Math.max(0, 8 - left.length - right.length)).fill("0"), ...right] : left;
+	return groups.slice(0, 4).map((group) => (Number.parseInt(group || "0", 16) || 0).toString(16)).join(":") + "::/64";
+}

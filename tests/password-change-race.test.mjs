@@ -18,7 +18,7 @@ const fixture = await loadFixture({
 		"@/lib/auth/webauthn/credentials": "export async function countPasskeys(){return 1}",
 		"@/lib/auth/activity": "export function getAuthActivityMetadata(){return {}} export async function recordAuthActivity(){}",
 		"./utils": "export async function parseChangePasswordRequest(){return {currentPassword:'current-password',newPassword:'new-password',code:'123456'}}",
-		"@/lib/auth/rate-limit": "export async function allowLoginAttempt(){return true}",
+		"@/lib/auth/rate-limit": "export async function allowLoginAttempt(){return true} export async function allowAccountPasswordGuess(){return true}",
 		"@/lib/auth/mfa": "export async function verifySecondFactor(){return 'totp'}",
 	},
 });

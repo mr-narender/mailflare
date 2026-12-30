@@ -1,4 +1,4 @@
-import { getClientIp } from "./client-ip";
+import { getClientIp, ipBucket } from "./client-ip";
 
 /**
  * Key rate limits by the resolved client IP. Without a per-client key every
@@ -7,7 +7,22 @@ import { getClientIp } from "./client-ip";
  * a client could rotate them to leave the bucket entirely.
  */
 function clientRateLimitKey(request: Request): string {
-	return getClientIp(request) ?? "unknown";
+	const ip = getClientIp(request);
+	return ip ? ipBucket(ip) : "unknown";
+}
+
+/**
+ * Password guesses at one account, from all addresses together. While somebody
+ * floods an account its password sign-in answers 429; passkeys keep working.
+ */
+export async function allowAccountPasswordGuess(env: CloudflareEnv, email: string): Promise<boolean> {
+	if (!env.LOGIN_RATE_LIMIT) return true;
+	try {
+		return (await env.LOGIN_RATE_LIMIT.limit({ key: `account:${email.trim().toLowerCase()}` })).success;
+	} catch (error) {
+		console.warn("Account login rate limiter unavailable", error);
+		return true;
+	}
 }
 
 /** Mobile sign-ins have their own, stricter budget (they skip Turnstile). */

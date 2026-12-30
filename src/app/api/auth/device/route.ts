@@ -3,9 +3,9 @@ import { eq } from "drizzle-orm";
 import { getEnv } from "@/lib/cloudflare";
 import { getDb } from "@/db";
 import { users } from "@/db/schema";
-import { verifyPassword } from "@/lib/auth/password";
+import { verifyLoginPassword } from "@/lib/auth/password";
 import { deviceLoginSchema } from "@/lib/validators";
-import { allowDeviceLoginAttempt } from "@/lib/auth/rate-limit";
+import { allowAccountPasswordGuess, allowDeviceLoginAttempt } from "@/lib/auth/rate-limit";
 import { readJsonBody } from "@/lib/http/request";
 import { RequestBodyTooLargeError } from "@/lib/http/errors";
 import { recordAuthActivity } from "@/lib/auth/activity";
@@ -46,8 +46,12 @@ export async function POST(request: Request) {
 	const db = getDb(env);
 	let userId: string;
 	if ("password" in parsed.data) {
+		if (!(await allowAccountPasswordGuess(env, parsed.data.email))) {
+			return json({ error: "Too many sign-in attempts. Try again shortly." }, 429, { "Retry-After": "60" });
+		}
 		const [user] = await db.select().from(users).where(eq(users.email, parsed.data.email)).limit(1);
-		if (!user || !verifyPassword(parsed.data.password, user.passwordHash)) {
+		const passwordMatches = await verifyLoginPassword(parsed.data.password, user?.passwordHash);
+		if (!user || !passwordMatches) {
 			if (user) await recordActivity(env, { type: "auth.wrong_password", targetUserId: user.id, request });
 			return json({ error: "Invalid credentials" }, 401);
 		}

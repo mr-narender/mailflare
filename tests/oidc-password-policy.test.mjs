@@ -20,7 +20,7 @@ const mocks = {
 	"@/lib/auth/session": `export function getSessionTokenFromRequestHeaders(){return 'session-1'} export async function hashSessionToken(t){return 'hash-'+t} export async function deleteUserSessions(){}`,
 	"@/lib/auth/login-response": `export async function completeLogin(env,request,userId){${S}.logins.push({userId});return Response.json({ok:true,token:'tok'})}`,
 	"@/lib/auth/activity": `export function getAuthActivityMetadata(){return {}} export async function recordAuthActivity(env,input){${S}.audit.push(input.action)}`,
-	"@/lib/auth/rate-limit": "export async function allowLoginAttempt(){return true} export async function allowDeviceLoginAttempt(){return true}",
+	"@/lib/auth/rate-limit": "export async function allowLoginAttempt(){return true} export async function allowAccountPasswordGuess(){return true} export async function allowDeviceLoginAttempt(){return true}",
 	"@/lib/auth/turnstile": "export async function verifyTurnstileToken(){return true}",
 	"@/lib/auth/password-reset": `export async function requestPasswordReset(env,email){${S}.resets.push({request:email})} export async function completePasswordReset(env,token){${S}.resets.push({confirm:token});return {ok:true}}`,
 	"@/lib/i18n/server": "export async function getServerTranslator(){return (k)=>k}",
