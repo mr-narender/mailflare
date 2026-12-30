@@ -68,7 +68,7 @@ jobs:
               mv "$folder" "$link"
             fi
           done
-          node --test tests/*.test.mjs extensions/*/tests/*.test.mjs
+          bash scripts/slr-tests.sh
           (cd extensions/plugin-app-email && git apply "$GITHUB_WORKSPACE/plugin-app-email.patch" && grep -q "SLR change" src/routes/messages/route.ts)
           npm run build:node
 

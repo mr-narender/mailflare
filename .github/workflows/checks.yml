@@ -43,5 +43,5 @@ jobs:
               mv "$folder" "$link"
             fi
           done
-      - run: node --test tests/*.test.mjs extensions/*/tests/*.test.mjs
+      - run: bash scripts/slr-tests.sh
       - run: npm run build
