@@ -81,6 +81,95 @@
                  </RoutingRuleSelect>
                </div>
                )}
+--- a/src/routes/mailboxes/[id]/aliases/route.ts
++++ b/src/routes/mailboxes/[id]/aliases/route.ts
+@@ -1,8 +1,8 @@
+-import { and, eq, ne } from "drizzle-orm";
++import { and, eq, ne, sql } from "drizzle-orm";
+ import { isReportAddressReserved } from "@mailflare/plugin-sdk/host/lib/deliverability/report-address";
+ import { NextResponse } from "next/server";
+ import { getDb } from "@mailflare/plugin-sdk/host/db";
+-import { domains, mailboxAliases, mailboxes } from "@mailflare/plugin-sdk/host/db/schema";
++import { domains, folders, mailboxAliases, mailboxes, routingRules } from "@mailflare/plugin-sdk/host/db/schema";
+ import { requireUser } from "@mailflare/plugin-sdk/host/lib/auth/cookies";
+ import { getEnv } from "@mailflare/plugin-sdk/host/lib/cloudflare";
+ import { deleteEmailRoutingRuleForAddress, ensureEmailRoutingRuleToWorker } from "@mailflare/plugin-sdk/host/lib/cloudflare-api";
+@@ -23,7 +23,7 @@
+ 	if (!access?.canManage) return null;
+ 	const db = getDb(env);
+ 	const [mailbox] = await db
+-		.select({ id: mailboxes.id, domainId: mailboxes.domainId, localPart: mailboxes.localPart })
++		.select({ id: mailboxes.id, domainId: mailboxes.domainId, localPart: mailboxes.localPart, userId: mailboxes.userId })
+ 		.from(mailboxes)
+ 		.where(eq(mailboxes.id, mailboxId))
+ 		.limit(1);
+@@ -47,6 +47,47 @@
+ 	return Array.from(bytes, (byte) => MASKED_ALPHABET[byte % MASKED_ALPHABET.length]).join("");
+ }
+ 
++/** SLR change: the rule that files an alias's mail. The same shape as a rule made on the Inbox rules page, where it can be changed. */
++function aliasRule(mailboxId: string, address: string) {
++	return and(
++		eq(routingRules.mailboxId, mailboxId),
++		eq(routingRules.scope, "mailbox"),
++		eq(routingRules.matchField, "recipient"),
++		eq(routingRules.matchOperator, "exact"),
++		eq(routingRules.matchValue, address),
++	);
++}
++
++/** SLR change: a new alias gets a folder of its own (an existing one with that name is used) and a rule that files its mail there. */
++async function fileAliasMail(
++	db: ReturnType<typeof getDb>,
++	userId: string,
++	mailbox: { id: string; domainId: string; userId: string },
++	address: string,
++	name: string,
++) {
++	const [rule] = await db.select({ id: routingRules.id }).from(routingRules).where(aliasRule(mailbox.id, address)).limit(1);
++	if (rule) return;
++	const [folder] = await db
++		.select({ id: folders.id })
++		.from(folders)
++		.where(and(eq(folders.mailboxId, mailbox.id), sql`lower(${folders.name}) = ${name.toLowerCase()}`))
++		.limit(1);
++	const folderId = folder?.id ?? newId("fld");
++	if (!folder) await db.insert(folders).values({ id: folderId, userId: mailbox.userId, mailboxId: mailbox.id, name });
++	await db.insert(routingRules).values({
++		id: newId("rule"),
++		userId,
++		domainId: mailbox.domainId,
++		pattern: address,
++		matchField: "recipient",
++		matchOperator: "exact",
++		matchValue: address,
++		mailboxId: mailbox.id,
++		folderId,
++	});
++}
++
+ /** An alias is a new address, so it follows the same rule as creating a mailbox on the domain. */
+ function canCreateAddressesOn(user: Awaited<ReturnType<typeof requireUser>>, domainOwnerId: string) {
+ 	return domainOwnerId === user.id || (user.canManageMailboxes && !!user.createdByUserId && domainOwnerId === user.createdByUserId);
+@@ -197,6 +238,9 @@
+ 		}
+ 	}
+ 
++	// A generated address says nothing, so its folder gets the label.
++	await fileAliasMail(db, user.id, mailbox, `${createdLocalPart}@${domain.hostname}`.toLowerCase(), (masked && label) || createdLocalPart);
++
+ 	const aliases = await listMailboxAliases(db, id);
+ 	return NextResponse.json({ aliases });
+ }
+@@ -305,6 +349,8 @@
+ 	}
+ 
+ 	await db.delete(mailboxAliases).where(eq(mailboxAliases.id, aliasId));
++	// SLR change: the folder and its mail stay.
++	await db.delete(routingRules).where(aliasRule(id, `${alias.localPart}@${alias.hostname}`.toLowerCase()));
+ 	const aliases = await listMailboxAliases(db, id);
+ 	return NextResponse.json({ aliases });
+ }
 --- a/src/routes/messages/navigation/route.ts
 +++ b/src/routes/messages/navigation/route.ts
 @@ -57,12 +57,13 @@
@@ -429,3 +518,33 @@
  		await storeMessageAttachments(env, messageId, parsed.attachments);
  		if (status !== "spam" && status !== "trash") {
  			try {
+--- a/tests/masked-aliases.test.mjs
++++ b/tests/masked-aliases.test.mjs
+@@ -218,6 +218,27 @@
+ 	assert.deepEqual(globalThis.ensuredRoutes, [`${created.localPart}@example.test`]);
+ });
+ 
++// SLR change
++test("a new alias gets a folder and a rule; removing it drops the rule and keeps the folder", async () => {
++	const rules = () => sqlite.prepare("SELECT folder_id FROM routing_rules WHERE mailbox_id = 'm1' AND scope = 'mailbox' AND match_field = 'recipient' AND match_operator = 'exact' AND match_value = 'care@example.test'").all().map((row) => row.folder_id);
++	const folderIds = () => sqlite.prepare("SELECT id FROM folders WHERE mailbox_id = 'm1' AND name = 'care'").all().map((row) => row.id);
++	const add = async () => (await (await aliasesRoute.POST(apiRequest("POST", { domainId: "d1", localPart: "care" }), context("m1"))).json()).aliases.find((alias) => alias.localPart === "care").id;
++
++	const aliasId = await add();
++	const [folder] = folderIds();
++	assert.ok(folder);
++	assert.deepEqual(rules(), [folder]);
++
++	const removed = await aliasesRoute.DELETE(new Request(`https://mail.test/api/mailboxes/m1/aliases?aliasId=${aliasId}`, { method: "DELETE" }), context("m1"));
++	assert.equal(removed.status, 200);
++	assert.deepEqual(rules(), []);
++
++	await add();
++	assert.deepEqual(folderIds(), [folder], "the folder is used again");
++	assert.deepEqual(rules(), [folder]);
++	setup();
++});
++
+ test("POST supports a manually chosen masked alias", async () => {
+ 	const res = await aliasesRoute.POST(apiRequest("POST", { domainId: "d1", localPart: "burner", masked: true, label: "Burner" }), context("m1"));
+ 	assert.equal(res.status, 200);
