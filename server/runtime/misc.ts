@@ -9,6 +9,8 @@ export function openRateLimiter(limit: number, periodSeconds: number): RateLimit
 			const now = Date.now();
 			const current = windows.get(key);
 			if (!current || current.resetAt <= now) {
+				// Addresses that never come back would otherwise stay in memory for good.
+				if (windows.size >= 10_000) for (const [old, { resetAt }] of windows) if (resetAt <= now) windows.delete(old);
 				windows.set(key, { count: 1, resetAt: now + periodSeconds * 1000 });
 				return { success: true };
 			}

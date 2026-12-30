@@ -20,3 +20,16 @@ export function verifyPassword(password: string, hash: string | null | undefined
 	if (!hasPasswordHash(hash)) return false;
 	return bcrypt.compareSync(password, hash);
 }
+
+let decoyHash: Promise<string> | undefined;
+
+/**
+ * For sign-in, where anyone can call it: does not block the server while it
+ * hashes, and takes as long for an unknown account as for a wrong password.
+ */
+export async function verifyLoginPassword(password: string, hash: string | null | undefined): Promise<boolean> {
+	const usable = hasPasswordHash(hash);
+	decoyHash ??= bcrypt.hash(crypto.randomUUID(), 12);
+	const matches = await bcrypt.compare(password, usable ? hash : await decoyHash);
+	return usable && matches;
+}
