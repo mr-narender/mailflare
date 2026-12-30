@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useBranding } from "@/components/branding-provider";
 import { LanguageSelector } from "@/components/language-selector";
+import { LicenseIndicator } from "@/components/license-indicator";
 import type { AuthShellProps } from "./types";
 
 export function AuthShell({
@@ -94,6 +95,7 @@ export function AuthShell({
           <div className="mt-auto pt-8 lg:hidden">
             <LanguageSelector variant="text" />
           </div>
+          <div className="mt-6"><LicenseIndicator /></div>
         </section>
       </main>
     </div>

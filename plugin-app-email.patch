@@ -1,0 +1,431 @@
+--- a/src/pages/(settings)/components/inbox-rules-types.d.ts
++++ b/src/pages/(settings)/components/inbox-rules-types.d.ts
+@@ -6,8 +6,8 @@
+ export type InboxRule = {
+ 	id: string;
+ 	pattern: string;
+-	matchField: "email" | "content" | "title" | "mail_type";
+-	matchOperator: "contains" | "exact";
++	matchField: "email" | "recipient" | "content" | "title" | "mail_type";
++	matchOperator: "contains" | "exact" | "regex";
+ 	matchValue: string;
+ 	action: "store" | "forward" | "reject" | "spam" | "trash";
+ 	folderId: string | null;
+@@ -18,8 +18,8 @@
+ 
+ export type InboxRuleInput = {
+ 	mailboxId: string;
+-	matchField: "email" | "content" | "title" | "mail_type";
+-	matchOperator: "contains" | "exact";
++	matchField: "email" | "recipient" | "content" | "title" | "mail_type";
++	matchOperator: "contains" | "exact" | "regex";
+ 	matchValue: string;
+ 	destination: string;
+ 	forwardTo?: string;
+--- a/src/pages/(settings)/components/inbox-rules-utils.ts
++++ b/src/pages/(settings)/components/inbox-rules-utils.ts
+@@ -48,6 +48,7 @@
+ }
+ 
+ export function getRuleFieldLabel(field: string, t: Translator = defaultTranslator): string {
++	if (field === "recipient") return t("routing.field.recipient");
+ 	if (field === "content") return t("rules.field.content");
+ 	if (field === "title") return t("rules.field.title");
+ 	if (field === "mail_type") return t("rules.field.mailType");
+@@ -55,6 +56,7 @@
+ }
+ 
+ export function getRuleOperatorLabel(operator: string, t: Translator = defaultTranslator): string {
++	if (operator === "regex") return t("routing.operator.regex");
+ 	return operator === "exact" ? t("rules.operator.exact") : t("rules.operator.contains");
+ }
+ 
+--- a/src/pages/(settings)/components/inbox-rules.tsx
++++ b/src/pages/(settings)/components/inbox-rules.tsx
+@@ -49,7 +49,7 @@
+   const [matchField, setMatchField] = useState<InboxRule["matchField"]>(
+     "email",
+   );
+-  const [matchOperator, setMatchOperator] = useState<"contains" | "exact">(
++  const [matchOperator, setMatchOperator] = useState<InboxRule["matchOperator"]>(
+     "contains",
+   );
+   const [matchValue, setMatchValue] = useState("");
+@@ -174,6 +174,7 @@
+                   onChange={(event) => {
+                     const next = event.target.value as InboxRule["matchField"];
+                     setMatchField(next);
++                    if (next !== "recipient" && matchOperator === "regex") setMatchOperator("contains");
+                     // "Newsletter or promotional mail" is a yes/no condition: no text to enter.
+                     if (next === "mail_type") {
+                       setMatchOperator("contains");
+@@ -188,6 +189,7 @@
+                   }}
+                 >
+                   <option value="email">{t("rules.field.email")}</option>
++                  <option value="recipient">{t("routing.field.recipient")}</option>
+                   <option value="content">{t("rules.field.content")}</option>
+                   <option value="title">{t("rules.field.title")}</option>
+                   <option value="mail_type">{t("rules.field.mailType")}</option>
+@@ -202,11 +204,12 @@
+                   id="matchOperator"
+                   value={matchOperator}
+                   onChange={(event) =>
+-                    setMatchOperator(event.target.value as "contains" | "exact")
++                    setMatchOperator(event.target.value as InboxRule["matchOperator"])
+                   }
+                 >
+                   <option value="contains">{t("rules.operatorOption.contains")}</option>
+                   <option value="exact">{t("rules.operatorOption.exact")}</option>
++                  {matchField === "recipient" && <option value="regex">{t("routing.operator.regex")}</option>}
+                 </RoutingRuleSelect>
+               </div>
+               )}
+--- a/src/routes/messages/navigation/route.ts
++++ b/src/routes/messages/navigation/route.ts
+@@ -57,12 +57,13 @@
+ 
+ 	if (folder === "inbox") {
+ 		conditions.push(eq(messages.direction, "inbound"));
+-		conditions.push(eq(messages.status, "received"));
++		// SLR change: a label page also lists archived mail.
++		conditions.push(labelId ? inArray(messages.status, ["received", "archived"]) : eq(messages.status, "received"));
+ 		if (!folderId) {
+ 			conditions.push(isNull(messages.folderId));
+ 			conditions.push(or(isNull(messages.snoozedUntil), lte(messages.snoozedUntil, new Date()))!);
+ 			// Same predicate as the list, so reader prev/next never steps onto a row the list hides.
+-			const hidden = await categoryScopeCondition(db, scope, "inbox");
++			const hidden = labelId ? undefined : await categoryScopeCondition(db, scope, "inbox");
+ 			if (hidden) conditions.push(hidden);
+ 		}
+ 	} else if (folder === "promotions") {
+--- a/src/routes/messages/route.ts
++++ b/src/routes/messages/route.ts
+@@ -90,8 +90,10 @@
+ 	if (labelId) {
+ 		conditions.push(hasLabelId(labelId));
+ 	}
++	// SLR change: a label page also lists archived mail, because labelled mail skips the Inbox.
++	const labelPage = !!labelId && status === "received";
+ 	if (status) {
+-		conditions.push(eq(messages.status, status));
++		conditions.push(labelPage ? inArray(messages.status, ["received", "archived"]) : eq(messages.status, status));
+ 	}
+ 	// Composer templates are stored as messages but never listed.
+ 	if (status !== "template") {
+@@ -101,7 +103,7 @@
+ 		conditions.push(isNull(messages.folderId));
+ 		conditions.push(or(isNull(messages.snoozedUntil), lte(messages.snoozedUntil, new Date()))!);
+ 		// Promotions is its own view, only for mailboxes that turned it on; the Inbox hides what `separate` mailboxes moved there.
+-		const hidden = await categoryScopeCondition(db, mailboxId ? [mailboxId] : accessibleMailboxIds, category ? "promotions" : "inbox");
++		const hidden = labelPage ? undefined : await categoryScopeCondition(db, mailboxId ? [mailboxId] : accessibleMailboxIds, category ? "promotions" : "inbox");
+ 		if (hidden) conditions.push(hidden);
+ 	}
+ 	if (starred === "true") {
+@@ -126,7 +128,7 @@
+ 				eq(other.threadId, messages.threadId),
+ 				eq(other.mailboxId, messages.mailboxId),
+ 				eq(other.read, false),
+-				eq(other.status, "received"),
++				labelPage ? inArray(other.status, ["received", "archived"]) : eq(other.status, "received"),
+ 				isNull(other.folderId),
+ 				or(isNull(other.snoozedUntil), lte(other.snoozedUntil, new Date())),
+ 			))));
+--- a/src/system/components/dashboard-nav.tsx
++++ b/src/system/components/dashboard-nav.tsx
+@@ -10,6 +10,7 @@
+   Archive,
+   BellOff,
+   CalendarClock,
++  ChevronRight,
+   Clock,
+   Edit02,
+   FileText,
+@@ -61,7 +62,7 @@
+   getFolderNavCount,
+   moveMessagesToSystemFolder,
+ } from "./dashboard-nav-utils";
+-import { NavSectionHeader, useSectionOpen } from "@mailflare/plugin-sdk/host/components/nav-section-header";
++import { useSectionOpen } from "@mailflare/plugin-sdk/host/components/nav-section-header";
+ import { ReorderableList } from "./reorderable-list";
+ import { readStorage, writeStorage } from "@mailflare/plugin-sdk/host/components/reorderable-list-utils";
+ import { SidebarFooter } from "@mailflare/plugin-sdk/host/components/sidebar-footer";
+@@ -92,10 +93,8 @@
+ 
+ 
+ // Drafts, Archived, Spam, Trash and Subscriptions start tucked under "More...".
+-const MORE_LINK_HREFS = ["/drafts", "/archived", "/spam", "/trash", "/subscriptions"];
+-const MAX_VISIBLE_FOLDERS = 3;
++const MORE_LINK_HREFS = ["/subscriptions"];
+ const MORE_OPEN_KEY = "mailflare:nav:more-open";
+-const FOLDERS_OPEN_KEY = "mailflare:nav:folders-open";
+ 
+ const subscribeNothing = () => () => {};
+ const hydratedOnClient = () => true;
+@@ -123,9 +122,7 @@
+   // Storage is read after hydration so the server and first client render agree.
+   const hydrated = useSyncExternalStore(subscribeNothing, hydratedOnClient, hydratedOnServer);
+   const [moreOpenChoice, setMoreOpen] = useState<boolean | null>(null);
+-  const [foldersOpenChoice, setFoldersOpen] = useState<boolean | null>(null);
+   const moreOpen = moreOpenChoice ?? (hydrated && readStorage(MORE_OPEN_KEY, false));
+-  const foldersOpen = foldersOpenChoice ?? (hydrated && readStorage(FOLDERS_OPEN_KEY, false));
+   const [foldersSectionOpen, toggleFoldersSection] = useSectionOpen("mailflare:nav:folders-section-open");
+   const { selectedMailbox, isLoading } = useSelectedMailbox();
+   const { counts } = useMessageCounts(selectedMailbox?.id, !isLoading);
+@@ -200,18 +197,12 @@
+     setMoreOpen(!moreOpen);
+   }
+ 
+-  function toggleFolders() {
+-    writeStorage(FOLDERS_OPEN_KEY, !foldersOpen);
+-    setFoldersOpen(!foldersOpen);
+-  }
+-
+   const isActiveHref = (href: string) => pathname === href || pathname.startsWith(`${href}/`);
+   const composeLink = linksWithCounts.find((link) => link.href === "/compose");
+   const mainLinks = linksWithCounts.filter((link) => link.href !== "/compose" && !MORE_LINK_HREFS.includes(link.href!));
+   const moreLinks = linksWithCounts.filter((link) => MORE_LINK_HREFS.includes(link.href!));
+   // The icon rail has no room for text toggles. When collapsed, the page you are on stays listed on its own.
+   const showAllMoreLinks = minimal || moreOpen;
+-  const foldersOverflow = !minimal && folders.length > MAX_VISIBLE_FOLDERS;
+ 
+   useEffect(() => {
+     if (!selectedMailbox?.id) return;
+@@ -349,33 +340,57 @@
+     );
+   }
+ 
+-  const normalMenu = (
++  // SLR change: folders open under Archived instead of in a section of their own.
++  const archivedItem = (link: NavLink) => (
+     <>
+-      <ReorderableList
+-        storageKey="mailflare:nav:layout"
+-        enabled={!minimal}
+-        lists={[
+-          { id: "main", items: mainLinks.map((link) => ({ id: link.href!, node: <NavItem link={link} /> })) },
+-          {
+-            id: "more",
+-            before: minimal ? undefined : <NavToggle expanded={moreOpen} onClick={toggleMore} />,
+-            visibleIds: (ordered) => showAllMoreLinks ? ordered : ordered.filter((id) => isActiveHref(id)),
+-            items: moreLinks.map((link) => ({ id: link.href!, node: <NavItem link={link} /> })),
+-          },
+-        ]}
+-      />
+-      {minimal && <hr className="mx-6 my-2 border-neutral-200/70" />}
+-      {!minimal && (
+-        <NavSectionHeader label={t("navigation.folders")} open={foldersSectionOpen} onToggle={toggleFoldersSection}>
+-          {selectedMailbox && (
++      <div className="relative">
++        <NavItem link={link} />
++        {!minimal && (
++          <button
++            type="button"
++            onClick={toggleFoldersSection}
++            onPointerDown={(event) => event.stopPropagation()}
++            aria-expanded={foldersSectionOpen}
++            aria-label={t("navigation.folders")}
++            className="absolute left-0.5 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-full text-neutral-500 hover:bg-neutral-200"
++          >
++            <ChevronRight className={`h-3.5 w-3.5 transition-transform ${foldersSectionOpen ? "rotate-90" : ""}`} />
++          </button>
++        )}
++      </div>
++      {(minimal || foldersSectionOpen) && (
++        <div className={minimal ? undefined : "pl-6"} onPointerDown={(event) => event.stopPropagation()}>
++          {[...folders].sort((a, b) => a.name.localeCompare(b.name)).map((folder) => (
++              <NavItem
++                key={folder.id}
++                wrap
++                boldActive={false}
++                onEdit={() => openFolderDialog(folder)}
++                editLabel={t("navigation.editFolder")}
++                menu={folderMenu(folder)}
++                menuLabel={t("navigation.folderOptions")}
++                link={{
++                  href: `/labels/${folder.id}`,
++                  label: folder.name,
++                  icon: Tag,
++                  preloadMessages: true,
++                  iconColor: folder.color,
++                  count: counts.customFolders[folder.id]?.unread,
++                  onMessageDrop: (messageIds: string[]) => {
++                    void Promise.all(messageIds.map((messageId) => setConversationLabel(messageId, folder.id, true))).catch(() => {});
++                  },
++                }}
++              />
++          ))}
++          {!minimal && selectedMailbox && (
+             <Dialog open={folderDialogOpen} onOpenChange={(open) => { if (open) openFolderDialog(); else { setFolderDialogOpen(false); setFolderError(null); } }}>
+               <DialogTrigger asChild>
+                 <button
+                   type="button"
+-                  className="flex h-7 w-7 items-center justify-center rounded-lg text-neutral-500 hover:bg-blue-50 hover:text-blue-700"
+-                  aria-label={t("navigation.createFolder")}
++                  className="flex h-8 w-full items-center gap-4 rounded-r-full pl-7 text-left text-[13.6px] text-neutral-700 transition-colors hover:bg-neutral-200/60 max-md:min-h-11 max-md:text-base"
+                 >
+-                  <Plus className="h-4 w-4" />
++                  <Plus size={18} aria-hidden="true" />
++                  {t("navigation.createFolder")}
+                 </button>
+               </DialogTrigger>
+               <DialogContent>
+@@ -435,52 +450,26 @@
+               </DialogContent>
+             </Dialog>
+           )}
+-        </NavSectionHeader>
+-      )}
+-      
+-      {!minimal && foldersSectionOpen && folders.length === 0 && (
+-        <div className="px-4 py-1.5 text-xs text-neutral-500">
+-          {t("navigation.noFolders")}
+         </div>
+       )}
+-      {(minimal || foldersSectionOpen) && <ReorderableList
+-        storageKey="mailflare:nav:layout:folders"
++    </>
++  );
++
++  const normalMenu = (
++    <>
++      <ReorderableList
++        storageKey="mailflare:nav:layout"
+         enabled={!minimal}
+-        lists={[{
+-          id: "folders",
+-          visibleIds: (ordered) => {
+-            if (!foldersOverflow || foldersOpen) return ordered;
+-            const first = ordered.slice(0, MAX_VISIBLE_FOLDERS);
+-            const active = ordered.slice(MAX_VISIBLE_FOLDERS).find((id) => isActiveHref(`/labels/${id}`));
+-            return active ? [...first, active] : first;
++        lists={[
++          { id: "main", items: mainLinks.map((link) => ({ id: link.href!, node: link.href === "/archived" ? archivedItem(link) : <NavItem link={link} /> })) },
++          {
++            id: "more",
++            before: minimal || !moreLinks.length ? undefined : <NavToggle expanded={moreOpen} onClick={toggleMore} />,
++            visibleIds: (ordered) => showAllMoreLinks ? ordered : ordered.filter((id) => isActiveHref(id)),
++            items: moreLinks.map((link) => ({ id: link.href!, node: <NavItem link={link} /> })),
+           },
+-          items: folders.map((folder) => ({
+-            id: folder.id,
+-            node: (
+-              <NavItem
+-                wrap
+-                boldActive={false}
+-                onEdit={() => openFolderDialog(folder)}
+-                editLabel={t("navigation.editFolder")}
+-                menu={folderMenu(folder)}
+-                menuLabel={t("navigation.folderOptions")}
+-                link={{
+-                  href: `/labels/${folder.id}`,
+-                  label: folder.name,
+-                  icon: Tag,
+-                  preloadMessages: true,
+-                  iconColor: folder.color,
+-                  count: counts.customFolders[folder.id]?.unread,
+-                  onMessageDrop: (messageIds: string[]) => {
+-                    void Promise.all(messageIds.map((messageId) => setConversationLabel(messageId, folder.id, true))).catch(() => {});
+-                  },
+-                }}
+-              />
+-            ),
+-          })),
+-        }]}
+-      />}
+-      {foldersSectionOpen && foldersOverflow && <NavToggle expanded={foldersOpen} onClick={toggleFolders} />}
++        ]}
++      />
+     </>
+   );
+ 
+--- a/src/system/components/messages/message-list-row-actions.tsx
++++ b/src/system/components/messages/message-list-row-actions.tsx
+@@ -34,7 +34,8 @@
+ 	// The row leaves these folders through a state change, so offering the same
+ 	// move as a secondary action would be a no-op or a misleading duplicate.
+ 	const canMarkRead = folder !== "spam" && folder !== "trash";
+-	const canSnooze = folder === "inbox" && !folderId;
++	// SLR change: a folder page also lists archived mail, and only Inbox mail can be snoozed.
++	const canSnooze = folder === "inbox" && !folderId && message.status === "received";
+ 	const canArchive = folder === "snoozed";
+ 	const canTrash = folder !== "spam" && folder !== "trash";
+ 	const canDeleteForever = folder === "spam" || folder === "trash";
+--- a/src/system/lib/incoming/process.ts
++++ b/src/system/lib/incoming/process.ts
+@@ -23,7 +23,7 @@
+ import { inboundMessageId } from "@mailflare/plugin-sdk/host/lib/email/inbound-id";
+ import { extractUnsubscribeLinkFromBody, extractUnsubscribeUrlFromRaw } from "@mailflare/plugin-sdk/host/lib/email/unsubscribe";
+ import { resolveThreadId } from "@mailflare/plugin-sdk/host/lib/email/threading";
+-import { applyFolderLabel } from "@mailflare/plugin-sdk/host/lib/labels/service";
++import { applyFolderLabel, labelsForRows } from "@mailflare/plugin-sdk/host/lib/labels/service";
+ import { normalizeMessageId } from "@mailflare/plugin-sdk/host/lib/email/thread-lookup";
+ import { analyzeSpam, observeSpamSender } from "@mailflare/plugin-sdk/host/lib/spam/service";
+ import { getMailboxNotificationUserIds, notifyUsersOfNewMessage } from "@mailflare/plugin-sdk/host/lib/realtime/utils";
+@@ -87,6 +87,23 @@
+ 		eq(messages.rawR2Key, payload.rawR2Key),
+ 	)).limit(1);
+ 	if (stored) {
++		// SLR change: the same mail sent to you and to an alias arrives twice. It keeps every folder, and the copy sent to you wins
++		// the Inbox. Only fresh, unread mail that a rule filed goes back, so a late retry does not undo what you archived.
++		const [copy] = await db.select().from(messages).where(eq(messages.id, stored.id)).limit(1);
++		if (copy && (copy.status === "received" || copy.status === "archived")) {
++			const again = await resolveInboxRuleDestination(db, {
++				mailboxId: decision.mailbox.mailboxId,
++				toAddress: payload.to,
++				fromAddress: copy.fromAddr,
++				subject: copy.subject,
++				content: [copy.textBody, copy.htmlBody, copy.snippet].filter(Boolean).join(" "),
++				headers: payload.headers,
++			});
++			if (again.folderId) await applyFolderLabel(db, decision.mailbox.mailboxId, copy.threadId || copy.id, again.folderId);
++			else if (again.status === "received" && copy.status === "archived" && !copy.read && Date.now() - copy.createdAt.getTime() < 30 * 60_000 && (await labelsForRows(db, [copy])).size) {
++				await db.update(messages).set({ status: "received" }).where(eq(messages.id, copy.id));
++			}
++		}
+ 		try {
+ 			const [existing] = await db.select().from(messages).where(eq(messages.id, stored.id)).limit(1);
+ 			if (existing && Date.now() - existing.createdAt.getTime() < 30 * 60_000) await scheduleAutoDraft(env, { mailboxId: decision.mailbox.mailboxId, sourceMessageId: existing.id, ownerUserId: decision.mailbox.userId, sender: existing.fromAddr, headers: payload.headers, status: existing.status, folderId: existing.folderId, spamVerdict: existing.spamVerdict, spamAnalysisError: existing.spamAnalysisError });
+@@ -163,7 +180,7 @@
+ 	const status = destination.status === "received" && spamAnalysis?.verdict === "spam"
+ 		? "spam"
+ 		: destination.status;
+-	// A routing rule that names a folder applies that label. The message stays in the inbox.
++	// A routing rule that names a folder applies that label. SLR change: the message then skips the Inbox (stored as archived, below).
+ 	const filedLabelId = status === "spam" || status === "trash" ? null : destination.folderId;
+ 	const folderId = null;
+ 	// A contact the database cannot hold (e.g. an over-long address) must not lose the mail.
+@@ -203,6 +220,8 @@
+ 	}
+ 
+ 	try {
++		// SLR change: the label goes first, so a second copy of the same mail can see that a rule filed this one.
++		if (filedLabelId) await applyFolderLabel(db, decision.mailbox.mailboxId, threadId || messageId, filedLabelId);
+ 		const inserted = await db.insert(messages).values({
+ 			id: messageId,
+ 			userId: decision.mailbox.userId,
+@@ -219,7 +238,7 @@
+ 			textBody: parsed.text,
+ 			htmlBody: parsed.html,
+ 			rawR2Key: payload.rawR2Key,
+-			status,
++			status: filedLabelId ? "archived" : status,
+ 			// The From header is forgeable, so mail "from yourself" is not treated as already read.
+ 			read: false,
+ 			threadId,
+@@ -234,8 +253,13 @@
+ 			spamAnalyzedAt: spamAnalysis ? new Date() : null,
+ 			spamAnalysisError,
+ 		}).onConflictDoNothing().returning({ id: messages.id });
+-		if (filedLabelId) await applyFolderLabel(db, decision.mailbox.mailboxId, threadId || messageId, filedLabelId);
+-		if (!inserted.length) return;
++		if (!inserted.length) {
++			// SLR change: another copy was stored a moment earlier. A copy to an alias adds its folder to that mail (this copy's own
++			// thread id can differ); the copy sent to you puts it in the Inbox.
++			if (filedLabelId) await applyFolderLabel(db, decision.mailbox.mailboxId, messageId, filedLabelId);
++			else if (status === "received") await db.update(messages).set({ status }).where(and(eq(messages.id, messageId), eq(messages.status, "archived"), eq(messages.read, false)));
++			return;
++		}
+ 		await storeMessageAttachments(env, messageId, parsed.attachments);
+ 		if (status !== "spam" && status !== "trash") {
+ 			try {
