@@ -24,6 +24,8 @@ RUN node scripts/fetch-plugins.mjs
 
 FROM deps AS build
 COPY . .
+# SLR change: our patch for the downloaded email plugin. A new plugin version that it does not fit stops the build.
+RUN cd extensions/plugin-app-email && git apply /app/plugin-app-email.patch && grep -q "SLR change" src/routes/messages/route.ts
 ARG NEXT_PUBLIC_TURNSTILE_SITE_KEY
 ENV NEXT_PUBLIC_TURNSTILE_SITE_KEY=$NEXT_PUBLIC_TURNSTILE_SITE_KEY
 # The published image carries every first-party plugin, so `docker pull` never removes a feature.

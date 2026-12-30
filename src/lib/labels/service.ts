@@ -102,7 +102,7 @@ export async function labelsForRows(
 	return result;
 }
 
-/** Unread and total inbox messages carrying each label, for the sidebar badges. */
+/** Unread and total messages carrying each label, for the sidebar badges. SLR change: archived mail counts too. */
 export async function countInboxLabels(db: AppDatabase, scope: SQL): Promise<Record<string, { total: number; unread: number }>> {
 	const counts: Record<string, { total: number; unread: number }> = {};
 	try {
@@ -116,7 +116,7 @@ export async function countInboxLabels(db: AppDatabase, scope: SQL): Promise<Rec
 				eq(messages.id, sql`labelled.message_id`),
 				scope,
 				eq(messages.direction, "inbound"),
-				eq(messages.status, "received"),
+				inArray(messages.status, ["received", "archived"]),
 				isNull(messages.folderId),
 				or(isNull(messages.snoozedUntil), lte(messages.snoozedUntil, new Date())),
 			))
