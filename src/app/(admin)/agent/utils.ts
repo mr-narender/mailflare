@@ -1,15 +1,8 @@
 import { authFetch } from "@/lib/auth/client";
 import { PROVIDER_BASE_URLS } from "@/lib/agent/provider-constants";
-import type { AgentProviderPreset } from "@/lib/agent/provider-types";
-import type { AgentAdminForm, AgentAdminModelsResponse, AgentAdminSettingsResponse, AgentEnabledResponse } from "./types";
-
-export const PROVIDER_PRESETS: { id: AgentProviderPreset; label: string }[] = [
-	{ id: "openai", label: "OpenAI" },
-	{ id: "anthropic", label: "Anthropic" },
-	{ id: "openrouter", label: "OpenRouter" },
-	{ id: "groq", label: "Groq" },
-	{ id: "custom", label: "Custom endpoint" },
-];
+import type { AgentProviderPreset, AgentProviderSummary } from "@/lib/agent/provider-types";
+import type { AgentAdminForm, AgentAdminModelsResponse, AgentAdminSettingsResponse, AgentEnabledResponse, AgentTestResponse } from "./types";
+import { parseAgentModelIds } from "@/lib/agent/model-ids";
 
 export function baseUrlForPreset(preset: AgentProviderPreset, current = "") {
 	return preset === "custom" ? current : PROVIDER_BASE_URLS[preset];
@@ -20,30 +13,29 @@ export function updateAgentModelRate(form: AgentAdminForm, model: string, kind: 
 	return { ...form, rates: { ...form.rates, [model]: { ...current, [kind]: value === "" ? null : Number(value) } } };
 }
 
-export async function loadAgentAdminSettings(): Promise<AgentAdminSettingsResponse> {
-	const response = await authFetch("/api/admin/agent");
-	const data = await response.json() as AgentAdminSettingsResponse;
-	if (!response.ok) throw new Error(data.error || "Could not load agent settings");
+export function formFor(provider?: AgentProviderSummary): AgentAdminForm {
+	if (!provider) return { name: "", preset: "custom", baseUrl: "", apiKey: "", model: "", rates: {}, savedBaseUrl: "" };
+	const { id, name, preset, baseUrl, models, rates, hasToken } = provider;
+	return { id, name, preset, baseUrl, apiKey: "", model: models.join(", "), rates, savedBaseUrl: hasToken ? baseUrl : "" };
+}
+
+async function send<T extends { error?: string }>(method: "GET" | "PUT" | "POST" | "DELETE", body?: unknown): Promise<T> {
+	const response = await authFetch("/api/admin/agent", body === undefined ? { method } : { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+	const data = await response.json() as T;
+	if (!response.ok) throw new Error(data.error || "The request failed");
 	return data;
 }
+
+export const loadAgentAdminSettings = () => send<AgentAdminSettingsResponse>("GET");
+export const saveAgentProvider = ({ model, savedBaseUrl: _, ...form }: AgentAdminForm) => send<AgentAdminSettingsResponse>("PUT", { ...form, models: parseAgentModelIds(model) });
+export const activateAgentProvider = (activeId: string) => send<AgentAdminSettingsResponse>("PUT", { activeId });
+export const deleteAgentProvider = (id: string) => send<AgentAdminSettingsResponse>("DELETE", { id });
+export const testAgentProvider = (id: string) => send<AgentTestResponse>("POST", { id });
+export const saveAgentEnabled = (enabled: boolean) => send<AgentEnabledResponse>("PUT", { enabled });
 
 export async function loadAgentModels(form: AgentAdminForm, signal?: AbortSignal): Promise<AgentAdminModelsResponse> {
 	const response = await authFetch("/api/admin/agent/models", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(form), signal });
 	const data = await response.json() as AgentAdminModelsResponse;
 	if (!response.ok) throw new Error(data.error || "Could not load models");
-	return data;
-}
-
-export async function saveAgentAdminSettings(form: AgentAdminForm): Promise<AgentAdminSettingsResponse> {
-	const response = await authFetch("/api/admin/agent", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(form) });
-	const data = await response.json() as AgentAdminSettingsResponse;
-	if (!response.ok) throw new Error(data.error || "Could not save agent settings");
-	return data;
-}
-
-export async function saveAgentEnabled(enabled: boolean): Promise<AgentEnabledResponse> {
-	const response = await authFetch("/api/admin/agent", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ enabled }) });
-	const data = await response.json() as AgentEnabledResponse;
-	if (!response.ok) throw new Error(data.error || "Could not update assistant availability");
 	return data;
 }

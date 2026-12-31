@@ -215,6 +215,16 @@ export function isPublicAddress(address: string): boolean {
 	return !(first === 0xfc || first === 0xfd || first === 0xfe || first === 0xff);
 }
 
+/** An address in a home, office or Tailscale network; never this machine itself, link-local or a cloud's metadata service. */
+export function isLocalNetworkAddress(address: string): boolean {
+	const value = address.trim().toLowerCase();
+	if (value.includes(":")) {
+		const g = parseIpv6(value);
+		return !!g && g[0] >> 9 === 0x7e && !(g[0] === 0xfd00 && g[1] === 0xec2);
+	}
+	return !isPublicIpv4(value) && /^(?:10\.|172\.|192\.168\.|100\.)/.test(value) && value !== "100.100.100.200";
+}
+
 async function defaultResolveHost(hostname: string): Promise<string[]> {
 	const [v4, v6] = await Promise.all([queryDns(hostname, "A"), queryDns(hostname, "AAAA")]);
 	return [...v4, ...v6];

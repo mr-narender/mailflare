@@ -25,10 +25,13 @@ For trusted automation, enable **Allow this key to approve its own sends** in **
 
 ## Set up the built-in assistant
 
-1. In **Admin → Agent**, set a provider: Cloudflare Workers AI or an OpenAI-compatible service. You can add several models.
+1. In **Admin → Agent**, add a provider: OpenAI, Anthropic, OpenRouter, Groq, or the address of your own model (any OpenAI-compatible API). Save as many as you like, **Test** them, and switch with **Use this**.
 2. In the assistant, open **Settings** and choose a model for each mailbox.
 
-- A custom provider URL saved in the app must be public HTTPS. For a private endpoint, such as a local model, set `AI_BASE_URL` and `AI_API_KEY`.
+- A model in your own network can use `http://`. Everything else needs `https://`. The server itself (`localhost`) and link-local addresses are refused.
+- API tokens are stored encrypted. This needs `PLUGIN_ENCRYPTION_KEY` (16+ characters) on the server; without it only providers that need no token can be saved.
+- When the active provider does not answer, the chat says so and mail keeps working. Automatic drafts are tried three times within about 20 minutes, then wait for **Retry**. Mailflare never switches to another provider by itself.
+- Without a saved provider, `AI_BASE_URL`, `AI_API_KEY` and `AI_MODEL` on the server are used.
 - Chat is on once a provider is set. Admins can turn it off in **Admin → Agent**.
 - The assistant works only in the selected mailbox.
 - Mailbox managers set writing instructions, a draft reviewer and a daily auto-draft limit.
