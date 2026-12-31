@@ -26,6 +26,8 @@ type RuleShape = {
 	matchField?: string | null;
 	matchOperator?: string | null;
 	matchValue?: string | null;
+	/** SLR change: holds the further conditions of a mailbox rule. */
+	pattern?: string | null;
 	enabled?: boolean | null;
 	mailboxId?: string | null;
 };
@@ -42,6 +44,7 @@ export function forwardTargetChanged(existing: RuleShape | null, next: { action:
 	if ((existing.forwardTo ?? "").trim().toLowerCase() !== next.forwardTo.trim().toLowerCase()) return true;
 	if (existing.enabled === false && next.enabled === true) return true;
 	if (next.mailboxId !== undefined && (existing.mailboxId ?? "") !== (next.mailboxId ?? "")) return true;
+	if (next.pattern !== undefined && (existing.pattern ?? "") !== next.pattern) return true;
 	return (existing.matchField ?? "") !== (next.matchField ?? "")
 		|| (existing.matchOperator ?? "") !== (next.matchOperator ?? "")
 		|| (existing.matchValue ?? "").trim() !== (next.matchValue ?? "").trim();

@@ -7,6 +7,7 @@ import { isBulkMail, type MailHeaders } from "@/lib/email/bulk-mail";
 import { MAIL_TYPE_BULK } from "@/lib/email/mail-type-rule";
 import { normalizeRecipientLocalPart, parseRecipientAddress } from "@/lib/email/recipient-address";
 import { isBacktrackingRisk, MAX_REGEX_INPUT } from "@/lib/email/rule-regex-utils";
+import { readRuleExtras } from "@/lib/email/rule-extras";
 
 export type ResolvedMailbox = {
 	mailboxId: string;
@@ -32,6 +33,10 @@ export type RoutingDecision = {
 export type InboxRuleDestination = {
 	status: "received" | "spam" | "trash";
 	folderId: string | null;
+	/** SLR change: what else the rule does with the mail. */
+	star?: boolean;
+	read?: boolean;
+	neverSpam?: boolean;
 };
 
 type RuleRow = typeof routingRules.$inferSelect;
@@ -362,10 +367,12 @@ export async function resolveInboxRuleDestination(
 		}
 
 		// SLR change: a rule without a folder keeps the mail in the Inbox, so an exception can go before a wider rule.
-		if (!rule.folderId) return { status: "received", folderId: null };
+		const extras = readRuleExtras(rule.pattern);
+		const more = { ...(extras?.star && { star: true }), ...(extras?.read && { read: true }), ...(extras?.neverSpam && { neverSpam: true }) };
+		if (!rule.folderId) return { status: "received", folderId: null, ...more };
 		const folderId = await getRuleFolderId(db, rule.folderId, input.mailboxId);
 		if (!folderId) continue;
-		return { status: "received", folderId };
+		return { status: "received", folderId, ...more };
 	}
 
 	return { status: "received", folderId: null };
@@ -378,7 +385,16 @@ type MatchableRule = {
 	matchValue?: string | null;
 };
 
+/** SLR change: a rule can have more conditions than its first. */
 export function matchesRule(rule: MatchableRule, input: RuleMatchInput): boolean {
+	const extras = readRuleExtras(rule.pattern);
+	const first = matchesCondition(rule, input);
+	if (!extras?.conditions.length) return first;
+	const matches = (condition: (typeof extras.conditions)[number]) => matchesCondition({ ...condition, pattern: condition.matchValue }, input);
+	return extras.any ? first || extras.conditions.some(matches) : first && extras.conditions.every(matches);
+}
+
+function matchesCondition(rule: MatchableRule, input: RuleMatchInput): boolean {
 	// The condition is the field itself ("is bulk mail"); operator and "*" do not apply.
 	if (rule.matchField === "mail_type") {
 		return (rule.matchValue || rule.pattern).trim().toLowerCase() === MAIL_TYPE_BULK && isBulkMail(input.headers).bulk;

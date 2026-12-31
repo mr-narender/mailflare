@@ -14,6 +14,8 @@ import { authorizeSecurityChange } from "@/lib/auth/webauthn/authorize";
 import { authError } from "@/lib/http/auth-error";
 import { forwardTargetChanged, isExternalForwardTarget } from "@/lib/routing/forward-proof";
 import { recordActivity } from "@/lib/activity/record";
+import { applyRuleToExisting } from "@/lib/email/rule-existing";
+import { readRuleExtras, writeRulePattern } from "@/lib/email/rule-extras";
 
 export async function GET(request: Request) {
 	const env = getEnv();
@@ -34,7 +36,7 @@ export async function GET(request: Request) {
 		.select()
 		.from(routingRules)
 		.where(and(eq(routingRules.mailboxId, mailboxId), eq(routingRules.scope, "mailbox")));
-	return NextResponse.json({ rules: rows });
+	return NextResponse.json({ rules: rows.map((row) => ({ ...row, extras: readRuleExtras(row.pattern) })) });
 }
 
 export async function POST(request: Request) {
@@ -69,7 +71,7 @@ export async function POST(request: Request) {
 		userId: user.id,
 		domainId: mailbox.domainId,
 		scope: "mailbox",
-		pattern: parsed.data.matchValue.trim(),
+		pattern: writeRulePattern(parsed.data.matchValue.trim(), parsed.data.extras),
 		matchField: parsed.data.matchField,
 		matchOperator: parsed.data.matchOperator,
 		matchValue: parsed.data.matchValue.trim(),
@@ -83,5 +85,5 @@ export async function POST(request: Request) {
 
 	await recordActivity(env, { type: "routing_rule.created", actorUserId: user.id, mailboxId: mailbox.id, metadata: { ruleId: id }, request });
 
-	return NextResponse.json({ id, ...parsed.data });
+	return NextResponse.json({ id, ...parsed.data, applied: parsed.data.applyToExisting ? await applyRuleToExisting(db, id) : undefined });
 }
