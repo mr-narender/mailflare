@@ -1,3 +1,4 @@
+import { ruleExtrasSchema } from "@/lib/email/rule-extras";
 import { z } from "zod";
 import { isBacktrackingRisk } from "@/lib/email/rule-regex-utils";
 import { APP_PASSWORD_PROTOCOLS } from "@/lib/api/scopes";
@@ -486,7 +487,7 @@ export const routingRuleSchema = z.object({
 	domainId: z.string().optional(),
 	pattern: z.string().trim().min(1).max(200).optional(),
 	// SLR change: "recipient" and "regex" are allowed, as in domain rules.
-	matchField: z.enum(["email", "recipient", "content", "title", "mail_type"]).default("email"),
+	matchField: z.enum(["email", "sender", "recipient", "content", "title", "mail_type"]).default("email"),
 	matchOperator: z.enum(["contains", "exact", "regex"]).default("contains"),
 	matchValue: z.string().trim().min(1).max(500),
 	action: z.enum(["store", "forward", "reject", "spam", "trash"]).optional(),
@@ -496,8 +497,11 @@ export const routingRuleSchema = z.object({
 	forwardTo: z.string().trim().email().optional(),
 	keepCopy: z.boolean().optional(),
 	priority: z.number().int().default(0),
+	extras: ruleExtrasSchema.optional(),
+	applyToExisting: z.boolean().optional(),
 }).superRefine((value, ctx) => {
 	checkMailTypeRule(value, ctx);
+	for (const condition of value.extras?.conditions ?? []) checkMailTypeRule({ ...value, ...condition }, ctx);
 	if (value.matchOperator !== "regex") return;
 	// SLR change: any account can write these rules, so only short, simple patterns on the receiver.
 	let valid = value.matchField === "recipient" && !isBacktrackingRisk(value.matchValue) && (value.matchValue.match(/[*+{]/g) ?? []).length <= 2;

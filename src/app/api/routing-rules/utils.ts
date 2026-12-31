@@ -19,7 +19,7 @@ export async function resolveRuleTarget(
 	if (destination === "forward") {
 		// Forwards are actioned while the message is still being received, before its body is
 		// available, so a rule that matches on content can never fire.
-		if (input.matchField === "content") {
+		if (input.matchField === "content" || input.extras?.conditions.some((condition) => condition.matchField === "content")) {
 			return { error: "Forwarding rules cannot match on message content", status: 400 };
 		}
 		if (!input.forwardTo) return { error: "A forwarding address is required", status: 400 };
