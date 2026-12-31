@@ -1288,10 +1288,18 @@ index d7a9af3..2ec5441 100644
  							<ul className="mt-4 flex flex-wrap gap-2">
  								{attachments.map((attachment) => (
 diff --git a/src/system/components/messages/message-detail-page.tsx b/src/system/components/messages/message-detail-page.tsx
-index 21ccb91..8335dce 100644
+index 21ccb91..0b9e642 100644
 --- a/src/system/components/messages/message-detail-page.tsx
 +++ b/src/system/components/messages/message-detail-page.tsx
-@@ -100,6 +100,7 @@ function MessageDetailContent({ messageId }: { messageId: string }) {
+@@ -32,6 +32,7 @@ import { MessageReadingHeaderButton } from "./message-reading-header-button";
+ import { ScheduledSendBanner } from "./scheduled-send-banner";
+ import { FailedDelivery } from "./failed-delivery";
+ import { formatScheduledSendTime } from "@mailflare/plugin-sdk/host/components/messages/scheduled-send-utils";
++import { SpamScoreDetails } from "@mailflare/plugin-sdk/host/components/messages/spam-score-details";
+ import { QuotedEmailToggle } from "./quoted-email-toggle";
+ import { ThreadMessageActions } from "./thread-message-actions";
+ import { MessageUnsubscribeButton } from "./unsubscribe-button";
+@@ -100,6 +101,7 @@ function MessageDetailContent({ messageId }: { messageId: string }) {
      data?.message ? getEmailAddress(data.message.fromAddr) : undefined,
      data?.message?.status === "spam",
      !!data?.body,
@@ -1299,7 +1307,28 @@ index 21ccb91..8335dce 100644
    );
    const { visible: messageListVisible, singleColumn } = useMessageListVisibility();
    usePageLoading(loading, true);
-@@ -507,13 +508,13 @@ function MessageDetailContent({ messageId }: { messageId: string }) {
+@@ -379,16 +381,11 @@ function MessageDetailContent({ messageId }: { messageId: string }) {
+         emails={noteEmails}
+         className={clsx("sm:pl-[var(--reader-indent,30px)] px-4 sm:pr-6")}
+       />
+-      {/* <div className="px-6">
+-        <div className="mx-auto w-full max-w-[640px]">
+-          <SpamScoreDetails
+-            score={message.spamScore}
+-            verdict={message.spamVerdict}
+-            signals={message.spamSignals}
+-            analysisError={message.spamAnalysisError}
+-          />
++      {message.status === "spam" && message.spamVerdict === "spam" && (
++        <div className={clsx("sm:pl-[var(--reader-indent,30px)] px-4 sm:pr-6")}>
++          <SpamScoreDetails score={message.spamScore} verdict={message.spamVerdict} signals={message.spamSignals} analysisError={message.spamAnalysisError} />
+         </div>
+-      </div> */}
++      )}
+       <ConversationThread
+         currentMessageId={message.id}
+         position={latestMessagesFirst ? "after" : "before"}
+@@ -507,13 +504,13 @@ function MessageDetailContent({ messageId }: { messageId: string }) {
                  <Skeleton className="h-4 w-5/6" />
                </div>
              ) : htmlBody ? (

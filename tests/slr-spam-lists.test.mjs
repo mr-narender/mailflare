@@ -63,7 +63,7 @@ test("a shared host or a big platform on a list never hits everybody who uses it
 	assert.equal(match({ sender: "evil@gmail.com" }, [list("a", "evil@gmail.com")]).signals.length, 1);
 });
 
-test("one list is a hint, two are enough for Spam, a proven known sender is safe and the own list always wins", () => {
+test("a proven known sender only gets a hint from the lists and the own list always wins", () => {
 	const lists = [list("a", "bad.example"), list("b", "bad.example"), list("c", "bad.example")];
 	const total = (result) => result.signals.reduce((sum, signal) => sum + signal.score, 0);
 	assert.equal(total(match({ sender: "x@bad.example" }, lists.slice(0, 1))), 45);
@@ -88,7 +88,7 @@ async function fixture(t) {
 	globalThis.__mailflarePublicFetch = async (url) => { asked.push(url); return answers[url]?.() ?? new Response("gone", { status: 404 }); };
 	const quiet = console.error; console.error = () => {};
 	t.after(() => { delete globalThis.__mailflarePublicFetch; console.error = quiet; });
-	const score = (fromAddr, text = "hello") => m.analyzeSpam(env, { mailboxId: "box", userId: "admin", envelopeFrom: fromAddr, strictness: "normal", message: { fromAddr, text, attachments: [] } });
+	const score = (fromAddr, text = "hello", more = {}) => m.analyzeSpam(env, { mailboxId: "box", userId: "admin", envelopeFrom: fromAddr, strictness: "normal", ...more, message: { fromAddr, text, attachments: [] } });
 	return { env, files, answers, asked, score };
 }
 
@@ -124,10 +124,16 @@ test("lists update once a day, keep the last good copy on any failure and are go
 	await after(48);
 	assert.equal((await score("x@bad.example")).signals.some((signal) => signal.id === "spam_list_a"), false);
 	assert.equal((await score("x@other.example")).signals.some((signal) => signal.id === "spam_list_a"), true);
+	const verdicts = { spf: "pass", dkim: "pass", dmarc: "pass" };
+	for (const strictness of ["relaxed", "normal", "strict"]) assert.equal((await score("x@other.example", "hello", { strictness, verdicts })).verdict, "spam");
+	assert.equal((await score("x@fine.example", "https://other.example/a", { verdicts })).signals.at(-1).id, "list_policy");
+	// A saved contact is only safe when the mail is proven to come from them.
+	env.DB.db.exec("INSERT INTO contacts (id, user_id, email, source, created_at) VALUES ('c', 'admin', 'x@other.example', 'manual', 1)");
+	assert.deepEqual([(await score("x@other.example", "hello", { verdicts })).verdict, (await score("x@other.example")).verdict], ["inbox", "spam"]);
 	await m.saveSpamLists(env, []);
 	assert.equal(files.size, 0);
 	assert.equal((await m.getSpamListStatuses(env)).size, 0);
-	assert.deepEqual((await score("x@other.example")).signals, []);
+	assert.deepEqual((await score("y@other.example")).signals, []);
 });
 
 test("an own entry means Spam, and mail is scored without the lists when they cannot be read or are too slow", async (t) => {

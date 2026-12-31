@@ -34,7 +34,7 @@ export default function SpamListsPage() {
 	const busy = change.isPending;
 
 	return <div className="space-y-6">
-		<PageHeader title="Spam lists" description="Mail from a listed sender, or with a listed link, gets more spam points. The lists are downloaded once a day. Your mail never leaves this server." />
+		<PageHeader title="Spam lists" description="Mail from a listed sender, or with a listed link, goes to Spam, unless it is proven to come from someone you know. The lists are downloaded once a day. Your mail never leaves this server." />
 		{error && <Alert tone="danger" role="alert">{error.message}</Alert>}
 
 		<Table aria-label="Spam lists" className="min-w-[640px]">
