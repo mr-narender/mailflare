@@ -614,6 +614,19 @@ index 2130c18..fb61d26 100644
  	emptyTextKey: "folder.empty.archived",
  	emptyText: "No archived emails",
  	hrefPrefix: "/archived",
+diff --git a/src/system/components/messages/message-folder-page.tsx b/src/system/components/messages/message-folder-page.tsx
+index af86f65..c636acb 100644
+--- a/src/system/components/messages/message-folder-page.tsx
++++ b/src/system/components/messages/message-folder-page.tsx
+@@ -562,7 +562,7 @@ export function MessageFolderPage({
+ 	const usesSharedListState = listState !== null;
+ 	const [internalOffset, setInternalOffset] = useState(0);
+ 	const [internalSelectedMessages, setInternalSelectedMessages] = useState<
+-		Array<{ id: string; read: boolean }>
++		Array<{ id: string; read: boolean; threadMessageIds?: string[] }> // SLR change: 1.2.0 fails its type check without the last field
+ 	>([]);
+ 	const [internalUnreadOnly] = useState(false);
+ 	const [pendingBulkAction, setPendingBulkAction] = useState(false);
 diff --git a/src/system/components/messages/message-list-row-actions.tsx b/src/system/components/messages/message-list-row-actions.tsx
 index 3431368..b01f988 100644
 --- a/src/system/components/messages/message-list-row-actions.tsx
