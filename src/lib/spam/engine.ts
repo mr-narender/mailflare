@@ -40,7 +40,8 @@ export async function analyzeSpam(db: AppDatabase, input: SpamAnalysisInput): Pr
 	signals.push(...history.signals);
 	const { subject, fromAddr, replyTo, text, html, attachments } = input.message;
 	const facts = { address: sender, verified: !authPolicyReason && failed.has("dmarc_passed"), known: history.known || isOnBrandDomain(sender, input.brands), reported: history.reported };
-	const lists = await input.checkLists?.({ sender, text, html }, facts.verified && facts.known && !facts.reported);
+	const trusted = facts.verified && facts.known && !facts.reported;
+	const lists = await input.checkLists?.({ sender, text, html }, trusted);
 	if (lists?.own) return { score: 100, verdict: "spam", signals: [{ id: "own_spam_list", score: 100, reason: lists.own }], fingerprint: "" };
 	signals.push(...lists?.signals ?? []);
 	if (input.pluginSignals) {
@@ -48,6 +49,8 @@ export async function analyzeSpam(db: AppDatabase, input: SpamAnalysisInput): Pr
 	}
 	const total = () => signals.reduce((sum, signal) => sum + signal.score, 0);
 	if (authPolicyReason && total() < spamThreshold) signals.push({ id: "auth_policy", score: spamThreshold - total(), reason: `${authPolicyReason}; filed as spam by authentication policy` });
+	// One list is enough, whatever else speaks for the mail: spammers pass SPF, DKIM and DMARC too.
+	if (lists?.signals.length && !trusted && total() < spamThreshold) signals.push({ id: "list_policy", score: spamThreshold - total(), reason: "One spam list is enough, unless the mail is proven to come from someone you know" });
 	const score = Math.max(0, Math.min(100, total()));
 	const verdict = score >= spamThreshold ? "spam" : score >= SPAM_THRESHOLDS.suspicious ? "suspicious" : "inbox";
 	return { score, verdict, signals, fingerprint: "" };

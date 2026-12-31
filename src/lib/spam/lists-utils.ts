@@ -23,7 +23,7 @@ export const MAX_OWN_ENTRIES = 5_000;
 /** All switched-on lists together, so that no list can fill the server's memory. */
 export const MAX_LIST_ENTRIES = 1_000_000;
 
-/** One list is a hint, two independent ones are enough for Spam. A proven sender you know stays out of it. */
+/** One list is enough for Spam (`list_policy` in `engine.ts`), except for a proven sender you know. */
 const SCORE = { first: 45, further: 35, trusted: 15 };
 const MAX_LINK_HOSTS = 200;
 const MAX_SCANNED = 2_000_000;

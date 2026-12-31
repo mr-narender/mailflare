@@ -52,6 +52,7 @@
 	"components/messages/email-html-renderer",
 	"components/messages/message-thread-cache",
 	"components/messages/scheduled-send-utils",
+	"components/messages/spam-score-details",
 	"components/messages/types",
 	"components/messages/unsubscribe-button-utils",
 	"components/messages/use-auto-advance",
