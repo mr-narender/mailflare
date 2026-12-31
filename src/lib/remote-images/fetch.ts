@@ -39,6 +39,8 @@ export type RemoteImageFetchOptions = {
 	/** Resolves a hostname to its A and AAAA addresses; every one must be public. Defaults to DNS-over-HTTPS. */
 	resolveHost?: (hostname: string) => Promise<string[]>;
 	blockedOrigins?: Iterable<string>;
+	/** Asked for the address and for every redirect, before anything is requested. */
+	isTracker?: (url: string) => boolean;
 	timeoutMs?: number;
 	maxBytes?: number;
 	maxRedirects?: number;
@@ -137,7 +139,7 @@ function signatureMatches(contentType: string, bytes: Uint8Array): boolean {
 	}
 }
 
-async function readLimitedBody(response: Response, maxBytes: number): Promise<Uint8Array> {
+export async function readLimitedBody(response: Response, maxBytes: number): Promise<Uint8Array> {
 	const declaredLength = Number(response.headers.get("content-length"));
 	if (Number.isFinite(declaredLength) && declaredLength > maxBytes) {
 		await response.body?.cancel().catch(() => undefined);
@@ -253,6 +255,7 @@ export async function fetchRemoteImage(value: string, options: RemoteImageFetchO
 
 	try {
 		for (let redirects = 0; ; redirects += 1) {
+			if (options.isTracker?.(current.href)) throw new RemoteImageError("Known tracker", 403, "tracker");
 			await assertPublicHost(resolveHost, current.hostname);
 			let response: Response;
 			try {

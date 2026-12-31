@@ -11,10 +11,11 @@ after(() => { rmSync(temporary, { recursive: true, force: true }); delete global
 const mocks = {
 	"@/lib/cloudflare": "export function getEnv(){return globalThis.proxyEnv}",
 	"@/lib/api/auth": "export async function requireSessionUser(){return globalThis.proxyAuth}",
-	"@/lib/remote-images/fetch": "export class RemoteImageError extends Error { constructor(message,status){super(message);this.status=status} } export function fetchRemoteImage(...args){return globalThis.proxyFetch(...args)}",
+	"@/lib/remote-images/fetch": "export class RemoteImageError extends Error { constructor(message,status,code){super(message);this.status=status;this.code=code} } export function fetchRemoteImage(...args){return globalThis.proxyFetch(...args)}",
+	"@/lib/remote-images/trackers": "export async function getTrackerRules(){return []} export function isTracker(){return false}",
 };
 await build({ entryPoints: [join(project, "src/app/api/remote-images/route.ts")], outfile: join(temporary, "route.mjs"), bundle: true, platform: "node", format: "esm", packages: "external", alias: { "@": join(project, "src") }, logLevel: "silent", plugins: [{ name: "route-fixtures", setup(builder) {
-	builder.onResolve({ filter: /^@\/lib\/(cloudflare|api\/auth|remote-images\/fetch)$/ }, args => ({ path: args.path, namespace: "mock" }));
+	builder.onResolve({ filter: /^@\/lib\/(cloudflare|api\/auth|remote-images\/(fetch|trackers))$/ }, args => ({ path: args.path, namespace: "mock" }));
 	builder.onLoad({ filter: /.*/, namespace: "mock" }, args => ({ contents: mocks[args.path], loader: "js" }));
 } }] });
 const { GET } = await import(pathToFileURL(join(temporary, "route.mjs")).href);

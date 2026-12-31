@@ -1,5 +1,6 @@
 "use client";
 
+import { Button } from "@/design-system";
 import { useLanguage } from "@/components/language-provider";
 import { useEffect, useRef, useState } from "react";
 import { prepareReaderEmailHtml } from "@/lib/remote-images/reader";
@@ -17,7 +18,7 @@ const BASE_STYLE = `
 :host(.mf-dense) p { margin-top:0; }
 `;
 
-export function EmailHtmlRenderer({ html, className, dense = false, preserveLeadingQuote = false, autoAllowRemote = false, onAllowRemote }: {
+export function EmailHtmlRenderer({ html, className, dense = false, preserveLeadingQuote = false, autoAllowRemote = false, onAllowRemote, onAlwaysAllowRemote }: {
 	html: string; className?: string;
 	/** Tighter block spacing for short internal text such as notes. */
 	dense?: boolean;
@@ -26,6 +27,8 @@ export function EmailHtmlRenderer({ html, className, dense = false, preserveLead
 	autoAllowRemote?: boolean;
 	/** Called when the reader chooses to load remote content. */
 	onAllowRemote?: () => void;
+	/** Offers to load it for this sender from now on. */
+	onAlwaysAllowRemote?: () => void;
 }) {
 	const { t } = useLanguage();
 	const quoteToggleLabel = t("message.quote.toggle");
@@ -78,14 +81,22 @@ export function EmailHtmlRenderer({ html, className, dense = false, preserveLead
 		return () => root.removeEventListener("click", navigate);
 	}, [html, allowRemote, preserveLeadingQuote, quoteToggleLabel]);
 	return <div className={`min-w-0 max-w-full ${className ?? ""}`}>
-		{hasRemote && !allowRemote && <div className="mb-2 flex justify-end">
-			<button type="button" aria-pressed={allowRemote} className="rounded px-2 py-1 text-xs text-blue-600 hover:bg-blue-50"
+		{hasRemote && !allowRemote && <div className="mb-2 flex flex-wrap justify-end gap-2">
+			<Button type="button" variant="ghost" size="sm"
 				onClick={() => {
-					if (!allowRemote) onAllowRemote?.();
-					setChoice({ source: html, allow: !allowRemote });
+					onAllowRemote?.();
+					setChoice({ source: html, allow: true });
 				}}>
 				{t("message.allowRemote")}
-			</button>
+			</Button>
+			{/* Our own words stay in English: a new key would touch all 34 language files and collide with every update. */}
+			{onAlwaysAllowRemote && <Button type="button" variant="outline" size="sm"
+				onClick={() => {
+					onAlwaysAllowRemote();
+					setChoice({ source: html, allow: true });
+				}}>
+				Always allow this sender
+			</Button>}
 		</div>}
 		<div className={`max-w-full overflow-x-auto${dense ? " mf-dense" : ""}`} ref={host} />
 	</div>;

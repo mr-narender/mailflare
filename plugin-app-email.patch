@@ -484,6 +484,84 @@ index 2de19f9..9fe5a6e 100644
                  return (
                    <tr key={rule.id}>
                      <td className="break-words font-medium text-fg">{condition}</td>
+diff --git a/src/pages/(settings)/components/remote-content-settings.tsx b/src/pages/(settings)/components/remote-content-settings.tsx
+index cb7620d..c4df095 100644
+--- a/src/pages/(settings)/components/remote-content-settings.tsx
++++ b/src/pages/(settings)/components/remote-content-settings.tsx
+@@ -1,10 +1,13 @@
+ "use client";
+ 
+-import { Select, SettingRow } from "@mailflare/plugin-sdk/host/design-system";
++import { Button, Input, List, ListRow, Select, SettingRow, TableAction } from "@mailflare/plugin-sdk/host/design-system";
+ import { Skeleton } from "@mailflare/plugin-sdk/host/components/ui/skeleton";
+-import { useEffect, useState } from "react";
++import { Trash2 } from "@mailflare/plugin-sdk/host/components/icons";
++import { type FormEvent, useEffect, useState } from "react";
+ import { useLanguage } from "@mailflare/plugin-sdk/host/components/language-provider";
+ import {
++	allowRemoteContentFromSender,
++	loadAllowedSenders,
+ 	loadRemoteContentPolicy,
+ 	updateRemoteContentMode,
+ 	type RemoteContentMode,
+@@ -57,6 +60,57 @@ export function RemoteContentSettings() {
+ 				)}
+ 			</SettingRow>
+ 			{error && <p role="alert" className="mt-2 text-sm text-red-600">{error}</p>}
++			{!loading && mode !== "allow" && <AllowedSenders />}
+ 		</div>
+ 	);
+ }
++
++/** SLR change: the senders whose pictures always load. Our own words stay in English, as in inbox-rules.tsx. */
++function AllowedSenders() {
++	const { t } = useLanguage();
++	const [senders, setSenders] = useState<string[]>([]);
++	const [address, setAddress] = useState("");
++	const [busy, setBusy] = useState(true);
++	const [failed, setFailed] = useState(false);
++
++	const run = async (change?: () => Promise<void>) => {
++		setBusy(true);
++		setFailed(false);
++		try {
++			await change?.();
++			setSenders(await loadAllowedSenders());
++		} catch {
++			setFailed(true);
++		} finally {
++			setBusy(false);
++		}
++	};
++	useEffect(() => { void run(); }, []);
++
++	const add = (event: FormEvent) => {
++		event.preventDefault();
++		void run(async () => { await allowRemoteContentFromSender(address.trim()); setAddress(""); });
++	};
++
++	return (
++		<SettingRow wide label="Always allowed senders" htmlFor="remote-content-sender" description="Pictures in mail from these addresses load without asking." info="Only when the mail proves its sender. Known trackers and Spam stay blocked.">
++			<div className="space-y-3">
++				<form className="flex gap-2" onSubmit={add}>
++					<Input id="remote-content-sender" type="email" required maxLength={320} placeholder="name@example.com" value={address} onChange={(event) => setAddress(event.target.value)} />
++					<Button type="submit" variant="outline" disabled={busy}>Add</Button>
++				</form>
++				{failed && <p role="alert" className="text-sm text-danger">{t("settings.remoteContent.failed")}</p>}
++				{senders.length > 0 && (
++					<List>
++						{senders.map((sender) => (
++							<ListRow key={sender} className="flex items-center justify-between gap-3">
++								<span className="min-w-0 truncate text-sm">{sender}</span>
++								<TableAction label="Remove" name={sender} disabled={busy} onClick={() => void run(() => allowRemoteContentFromSender(sender, false))}><Trash2 className="h-4 w-4" /></TableAction>
++							</ListRow>
++						))}
++					</List>
++				)}
++			</div>
++		</SettingRow>
++	);
++}
 diff --git a/src/pages/(settings)/components/rules-table.tsx b/src/pages/(settings)/components/rules-table.tsx
 index 93ec862..e8ae187 100644
 --- a/src/pages/(settings)/components/rules-table.tsx
@@ -1182,6 +1260,61 @@ index 0000000..1bf6c95
 +	};
 +	document.body.appendChild(frame);
 +}
+diff --git a/src/system/components/messages/conversation-thread.tsx b/src/system/components/messages/conversation-thread.tsx
+index d7a9af3..2ec5441 100644
+--- a/src/system/components/messages/conversation-thread.tsx
++++ b/src/system/components/messages/conversation-thread.tsx
+@@ -166,7 +166,7 @@ export function ConversationMessageCard({
+ 	const deferredBody = useDeferredConversationBody(message, expanded);
+ 	const sender = getConversationSender(message, currentAccountName);
+ 	const senderEmail = getConversationSenderEmail(message);
+-	const remote = useRemoteContent(expanded ? senderEmail : undefined, message.status === "spam", expanded);
++	const remote = useRemoteContent(expanded ? senderEmail : undefined, message.status === "spam", expanded, message.spamSignals);
+ 	const recipients = getConversationRecipients(message, showFullRecipientAddresses ? "full" : "address");
+ 	// const href = `${getMessageBackHref(message.direction, message.status)}/${message.id}`;
+ 	const outbound = message.direction === "outbound";
+@@ -291,11 +291,11 @@ export function ConversationMessageCard({
+ 						<PluginSlot name="message.reader.panel" messageId={message.id} direction={outbound ? "outbound" : "inbound"} />
+ 						{outbound && message.status !== "draft" && <MessageFollowUpStatus messageId={message.id} />}
+ 						{body.html ? (
+-							<EmailHtmlRenderer html={body.html} autoAllowRemote={remote.autoAllow} onAllowRemote={remote.allowSender} />
++							<EmailHtmlRenderer html={body.html} autoAllowRemote={remote.autoAllow} onAllowRemote={remote.allowSender} onAlwaysAllowRemote={remote.alwaysAllowSender} />
+ 						) : (
+ 							<pre className="whitespace-pre-wrap font-sans text-sm text-neutral-900">{body.text}</pre>
+ 						)}
+-						{body.quotedHtml && <QuotedEmailToggle html={body.quotedHtml} autoAllowRemote={remote.autoAllow} onAllowRemote={remote.allowSender} />}
++						{body.quotedHtml && <QuotedEmailToggle html={body.quotedHtml} autoAllowRemote={remote.autoAllow} onAllowRemote={remote.allowSender} onAlwaysAllowRemote={remote.alwaysAllowSender} />}
+ 						{attachments.length > 0 && (
+ 							<ul className="mt-4 flex flex-wrap gap-2">
+ 								{attachments.map((attachment) => (
+diff --git a/src/system/components/messages/message-detail-page.tsx b/src/system/components/messages/message-detail-page.tsx
+index 21ccb91..8335dce 100644
+--- a/src/system/components/messages/message-detail-page.tsx
++++ b/src/system/components/messages/message-detail-page.tsx
+@@ -100,6 +100,7 @@ function MessageDetailContent({ messageId }: { messageId: string }) {
+     data?.message ? getEmailAddress(data.message.fromAddr) : undefined,
+     data?.message?.status === "spam",
+     !!data?.body,
++    data?.message?.spamSignals,
+   );
+   const { visible: messageListVisible, singleColumn } = useMessageListVisibility();
+   usePageLoading(loading, true);
+@@ -507,13 +508,13 @@ function MessageDetailContent({ messageId }: { messageId: string }) {
+                 <Skeleton className="h-4 w-5/6" />
+               </div>
+             ) : htmlBody ? (
+-              <EmailHtmlRenderer key={message.id} className="mx-auto" html={htmlBody} autoAllowRemote={remote.autoAllow} onAllowRemote={remote.allowSender} />
++              <EmailHtmlRenderer key={message.id} className="mx-auto" html={htmlBody} autoAllowRemote={remote.autoAllow} onAllowRemote={remote.allowSender} onAlwaysAllowRemote={remote.alwaysAllowSender} />
+             ) : (
+               <pre className="whitespace-pre-wrap text-sm text mx-auto">
+                 {cloudAttachmentResult.content}
+               </pre>
+             )}
+-            {quotedHtml && <QuotedEmailToggle html={quotedHtml} autoAllowRemote={remote.autoAllow} onAllowRemote={remote.allowSender} />}
++            {quotedHtml && <QuotedEmailToggle html={quotedHtml} autoAllowRemote={remote.autoAllow} onAllowRemote={remote.allowSender} onAlwaysAllowRemote={remote.alwaysAllowSender} />}
+             {bodyDisplay.quotedContent.map((quotedContent) => (
+               <PreviousMessage
+                 key={`${quotedContent.dateLine}-${quotedContent.content.slice(0, 24)}`}
 diff --git a/src/system/components/messages/message-folder-configs.ts b/src/system/components/messages/message-folder-configs.ts
 index 2130c18..fb61d26 100644
 --- a/src/system/components/messages/message-folder-configs.ts
@@ -1272,6 +1405,73 @@ index 3431368..b01f988 100644
  	const canArchive = folder === "snoozed";
  	const canTrash = folder !== "spam" && folder !== "trash";
  	const canDeleteForever = folder === "spam" || folder === "trash";
+diff --git a/src/system/components/messages/quoted-email-toggle-types.d.ts b/src/system/components/messages/quoted-email-toggle-types.d.ts
+index 0627b4e..74a7579 100644
+--- a/src/system/components/messages/quoted-email-toggle-types.d.ts
++++ b/src/system/components/messages/quoted-email-toggle-types.d.ts
+@@ -2,4 +2,5 @@ export type QuotedEmailToggleProps = {
+ 	html: string;
+ 	autoAllowRemote?: boolean;
+ 	onAllowRemote?: () => void;
++	onAlwaysAllowRemote?: () => void;
+ };
+diff --git a/src/system/components/messages/quoted-email-toggle.tsx b/src/system/components/messages/quoted-email-toggle.tsx
+index 064e774..aba66f9 100644
+--- a/src/system/components/messages/quoted-email-toggle.tsx
++++ b/src/system/components/messages/quoted-email-toggle.tsx
+@@ -2,12 +2,12 @@ import { useLanguage } from "@mailflare/plugin-sdk/host/components/language-prov
+ import type { QuotedEmailToggleProps } from "./quoted-email-toggle-types";
+ import { EmailHtmlRenderer } from "@mailflare/plugin-sdk/host/components/messages/email-html-renderer";
+ 
+-export function QuotedEmailToggle({ html, autoAllowRemote, onAllowRemote }: QuotedEmailToggleProps) {
++export function QuotedEmailToggle({ html, autoAllowRemote, onAllowRemote, onAlwaysAllowRemote }: QuotedEmailToggleProps) {
+ 	const { t } = useLanguage();
+ 	return (
+ 		<details className="email-quote-toggle">
+ 			<summary aria-label={t("message.quote.toggle")} title={t("message.quote.title")} />
+-			<EmailHtmlRenderer html={html} preserveLeadingQuote autoAllowRemote={autoAllowRemote} onAllowRemote={onAllowRemote} />
++			<EmailHtmlRenderer html={html} preserveLeadingQuote autoAllowRemote={autoAllowRemote} onAllowRemote={onAllowRemote} onAlwaysAllowRemote={onAlwaysAllowRemote} />
+ 		</details>
+ 	);
+ }
+diff --git a/src/system/components/messages/use-remote-content.ts b/src/system/components/messages/use-remote-content.ts
+index 5340a1c..0c4f8ee 100644
+--- a/src/system/components/messages/use-remote-content.ts
++++ b/src/system/components/messages/use-remote-content.ts
+@@ -1,9 +1,11 @@
+ "use client";
+ 
+ import { useCallback, useEffect, useState } from "react";
++import toast from "react-hot-toast";
+ import {
+ 	REMOTE_CONTENT_CHANGE_EVENT,
+ 	allowRemoteContentFromSender,
++	isProvenSender,
+ 	loadRemoteContentPolicy,
+ 	shouldAutoLoadRemote,
+ 	type RemoteContentPolicy,
+@@ -14,7 +16,7 @@ import {
+  * setting. `allowSender` remembers a sender once the user allows their content.
+  * Nothing loads until the setting has been read.
+  */
+-export function useRemoteContent(sender: string | undefined, spam: boolean, enabled = true) {
++export function useRemoteContent(sender: string | undefined, spam: boolean, enabled = true, spamSignals?: string | null) {
+ 	const [loadedPolicy, setLoadedPolicy] = useState<{ address: string | undefined; policy: RemoteContentPolicy } | null>(null);
+ 	const address = sender?.trim().toLowerCase();
+ 	const policy = loadedPolicy?.address === address ? loadedPolicy?.policy ?? null : null;
+@@ -40,5 +42,11 @@ export function useRemoteContent(sender: string | undefined, spam: boolean, enab
+ 		void allowRemoteContentFromSender(address).catch(() => undefined);
+ 	}, [address, spam, policy?.mode]);
+ 
+-	return { autoAllow: enabled && shouldAutoLoadRemote(policy, spam), allowSender };
++	// In "ask" mode a click counts once; this one is remembered. Not offered when it would not count for this mail.
++	const proven = isProvenSender(spamSignals);
++	const alwaysAllowSender = address && !spam && proven && policy?.mode === "ask"
++		? () => void allowRemoteContentFromSender(address).catch(() => toast.error("This sender could not be saved. Try again."))
++		: undefined;
++
++	return { autoAllow: enabled && shouldAutoLoadRemote(policy, spam, proven), allowSender, alwaysAllowSender };
+ }
 diff --git a/src/system/lib/incoming/process.ts b/src/system/lib/incoming/process.ts
 index af037be..fd44bfb 100644
 --- a/src/system/lib/incoming/process.ts
