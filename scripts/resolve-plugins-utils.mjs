@@ -557,7 +557,8 @@ export function selectPlugins({ catalog, list, preset, coreVersion, required = [
 	const warnings = [];
 	const selected = new Set([...required, ...catalog.filter((plugin) => plugin.required).map((plugin) => plugin.id)]);
 	const legacy = catalog.filter((plugin) => plugin.legacy);
-	if (preset === "full" || (!preset && !list?.plugins.length)) for (const plugin of catalog) selected.add(plugin.id);
+	// SLR change: one spam filter. SpamLite takes over the scoring and hides from SpamML who the sender is, so trusted senders land in Spam.
+	if (preset === "full" || (!preset && !list?.plugins.length)) for (const plugin of catalog.filter(({ id }) => id !== "email-spamlite")) selected.add(plugin.id);
 	else if (preset === "legacy") for (const plugin of legacy) selected.add(plugin.id);
 	else if (!preset) {
 		for (const id of list.plugins) {
