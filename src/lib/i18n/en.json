@@ -18,7 +18,6 @@
 	"navigation.noFolders": "No labels yet",
 	"navigation.createFolder": "New folder",
 	"navigation.createFolderFailed": "Could not create label",
-	"navigation.createFolderInside": "New folder inside",
 	"navigation.folderDescription": "Add a folder under Archived. A name like Google/Invoices puts Invoices inside Google.",
 	"navigation.editFolder": "Edit folder",
 	"navigation.editFolderDescription": "Change the folder name or color.",

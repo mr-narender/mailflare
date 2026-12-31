@@ -329,7 +329,7 @@ index cfba9c7..5672762 100644
  				or(isNull(other.snoozedUntil), lte(other.snoozedUntil, new Date())),
  			))));
 diff --git a/src/system/components/dashboard-nav.tsx b/src/system/components/dashboard-nav.tsx
-index e334bb4..27a4491 100644
+index e334bb4..bf902f7 100644
 --- a/src/system/components/dashboard-nav.tsx
 +++ b/src/system/components/dashboard-nav.tsx
 @@ -10,6 +10,7 @@ import {
@@ -415,7 +415,7 @@ index e334bb4..27a4491 100644
            </DropdownMenuSubContent>
          </DropdownMenuSub>
          <DropdownMenuItem icon={<Edit02 size={16} />} onSelect={() => openFolderDialog(folder)}>{t("common.edit")}</DropdownMenuItem>
-+        {!folder.name.includes("/") && <DropdownMenuItem icon={<Plus size={16} />} onSelect={() => openFolderDialog(undefined, `${folder.name}/`)}>{t("navigation.createFolderInside")}</DropdownMenuItem>}
++        {!folder.name.includes("/") && <DropdownMenuItem icon={<Plus size={16} />} onSelect={() => openFolderDialog(undefined, `${folder.name}/`)}>{t("navigation.createFolder")}</DropdownMenuItem>}
          <DropdownMenuSeparator />
          <DropdownMenuItem destructive icon={<Trash2 size={16} />} onSelect={() => void deleteFolder(folder)}>{t("common.delete")}</DropdownMenuItem>
        </>
