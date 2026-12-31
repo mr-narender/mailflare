@@ -1001,8 +1001,39 @@ index e334bb4..bf902f7 100644
      </>
    );
  
+diff --git a/src/system/components/labels/mute-menu-item.tsx b/src/system/components/labels/mute-menu-item.tsx
+new file mode 100644
+index 0000000..a157032
+--- /dev/null
++++ b/src/system/components/labels/mute-menu-item.tsx
+@@ -0,0 +1,25 @@
++"use client";
++
++import { useCompose } from "@mailflare/plugin-sdk/host/components/compose/compose-context";
++import { BellOff } from "@mailflare/plugin-sdk/host/components/icons";
++import { useLanguage } from "@mailflare/plugin-sdk/host/components/language-provider";
++import { DropdownMenuItem } from "@mailflare/plugin-sdk/host/design-system";
++import { setConversationMuted, useConversationLabels } from "../../lib/labels/client";
++import { findMuted } from "../../lib/labels/muted";
++
++/** SLR change: mounted with the open menu, so a mail costs no extra request until then. */
++export function MuteMenuItem({ messageId, mailboxId, onMuted }: { messageId: string; mailboxId: string; onMuted: () => void }) {
++	const { t } = useLanguage();
++	const { showNotice } = useCompose();
++	const muted = !!findMuted(useConversationLabels(messageId, true).labels);
++	async function toggle() {
++		try {
++			await setConversationMuted(messageId, mailboxId, !muted);
++			if (muted) showNotice("Conversation unmuted");
++			else onMuted();
++		} catch {
++			showNotice(t("label.changeFailed"));
++		}
++	}
++	return <DropdownMenuItem icon={<BellOff size={16} />} onSelect={() => void toggle()}>{muted ? "Unmute conversation" : "Mute conversation"}</DropdownMenuItem>;
++}
 diff --git a/src/system/components/message-actions/message-actions.tsx b/src/system/components/message-actions/message-actions.tsx
-index d3f95d1..01b135b 100644
+index d3f95d1..b27a45a 100644
 --- a/src/system/components/message-actions/message-actions.tsx
 +++ b/src/system/components/message-actions/message-actions.tsx
 @@ -3,7 +3,7 @@
@@ -1010,19 +1041,22 @@ index d3f95d1..01b135b 100644
  import { confirmDestructive, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, Toolbar, ToolbarOverflow, type ToolbarAction } from "@mailflare/plugin-sdk/host/design-system";
  import { usePathname, useRouter } from "next/navigation";
 -import { Archive, ArchiveRestore, Ban, BellOff, Clock, FileCode2, FolderMove, Inbox, Mail, MailOpen, Note, ShieldAlert, ShieldCheck, Tag, Trash2 } from "@mailflare/plugin-sdk/host/components/icons";
-+import { Archive, ArchiveRestore, Ban, BellOff, Clock, FileCode2, FolderMove, Inbox, ListFilter, Mail, MailOpen, Note, ShieldAlert, ShieldCheck, Tag, Trash2 } from "@mailflare/plugin-sdk/host/components/icons";
++import { Archive, ArchiveRestore, Ban, BellOff, Clock, FileCode2, FolderMove, Inbox, ListFilter, Mail, MailOpen, Note, Printer, ShieldAlert, ShieldCheck, Tag, Trash2 } from "@mailflare/plugin-sdk/host/components/icons";
  import { useLanguage } from "@mailflare/plugin-sdk/host/components/language-provider";
  import { useSelectedMailbox } from "@mailflare/plugin-sdk/host/components/mailbox-provider";
  import { useMessageCounts } from "@mailflare/plugin-sdk/host/hooks/use-message-counts";
-@@ -15,6 +15,7 @@ import { useMessageListVisibility } from "../messages/message-list-visibility";
+@@ -15,6 +15,10 @@ import { useMessageListVisibility } from "../messages/message-list-visibility";
  import { useAutoAdvance } from "../messages/message-detail-navigation";
  import { useConversationNotes } from "../messages/conversation-notes-slot";
  import { MessageSnoozeDialog } from "./message-snooze-dialog";
 +import { MessageRuleDialog } from "./message-rule-dialog";
++import { printMessage } from "./print-message";
++import { MuteMenuItem } from "../labels/mute-menu-item";
++import { formatUserDate } from "@mailflare/plugin-sdk/host/lib/time/utils";
  import { MessageLabelsDialog } from "../labels/message-labels-dialog";
  import { MessageLabelsMenu } from "../labels/message-labels-menu";
  import { requestUnsubscribe } from "@mailflare/plugin-sdk/host/components/messages/unsubscribe-button-utils";
-@@ -72,6 +73,8 @@ export function MessageActions({
+@@ -72,6 +76,8 @@ export function MessageActions({
  	const [sourceOpen, setSourceOpen] = useState(false);
  	const [snoozeOpen, setSnoozeOpen] = useState(false);
  	const [labelsOpen, setLabelsOpen] = useState(false);
@@ -1031,7 +1065,37 @@ index d3f95d1..01b135b 100644
  
  	const runAction = useCallback(async (action: BulkMessageAction, options: { undo?: boolean } = {}) => {
  		setPendingAction(action);
-@@ -410,6 +413,11 @@ export function MessageActions({
+@@ -285,6 +291,15 @@ export function MessageActions({
+ 		}
+ 	}
+ 
++	function onPrint() {
++		printMessage(messageId, subject || t("list.noSubject"), [
++			`From: ${message?.fromAddr ?? senderAddress}`,
++			`To: ${message?.toAddr ?? ""}`,
++			...(message?.ccAddr ? [`Cc: ${message.ccAddr}`] : []),
++			...(messageMeta ? [`Date: ${formatUserDate(messageMeta.createdAt, { dateStyle: "full", timeStyle: "short" })}`] : []),
++		]);
++	}
++
+ 	const disabled = pendingAction !== null || replyPending;
+ 	const markAction: BulkMessageAction = read ? "unread" : "read";
+ 	const moveActions = getMoveMessageActions(status, direction);
+@@ -395,6 +410,13 @@ export function MessageActions({
+ 					</DropdownMenuSub>
+ 				)}
+ 			>
++				{mailboxId && (status === "received" || status === "archived") && (
++					<MuteMenuItem messageId={messageId} mailboxId={mailboxId} onMuted={() => {
++						showNotice("Conversation muted");
++						// No Undo here: it would bring the mail back but leave the conversation muted.
++						if (status === "received") void runAction("archive", { undo: false });
++					}} />
++				)}
+ 				{direction === "inbound" && status === "received" && (
+ 					<DropdownMenuItem icon={<Clock size={iconSize} />} onSelect={() => setSnoozeOpen(true)}>
+ 						{t("common.snooze")}
+@@ -410,6 +432,11 @@ export function MessageActions({
  				)}
  				{direction === "inbound" && (
  					<>
@@ -1043,7 +1107,14 @@ index d3f95d1..01b135b 100644
  						<DropdownMenuItem
  							icon={<BellOff size={iconSize} />}
  							disabled={!unsubscribeUrl && status === "trash"}
-@@ -443,6 +451,7 @@ export function MessageActions({
+@@ -437,12 +464,14 @@ export function MessageActions({
+ 						<DropdownMenuSeparator />
+ 					</>
+ 				)}
++				<DropdownMenuItem icon={<Printer size={iconSize} />} onSelect={onPrint}>Print</DropdownMenuItem>
+ 				<DropdownMenuItem icon={<FileCode2 size={iconSize} />} onSelect={() => setSourceOpen(true)}>
+ 					{t("message.showOriginal")}
+ 				</DropdownMenuItem>
  			</ToolbarOverflow>
  
  			<MessageSourceDialog messageId={messageId} open={sourceOpen} onOpenChange={setSourceOpen} />
@@ -1081,6 +1152,36 @@ index 0000000..79dd723
 +	}, [dialogOpen, onClose]);
 +	return dialogs;
 +}
+diff --git a/src/system/components/message-actions/print-message.ts b/src/system/components/message-actions/print-message.ts
+new file mode 100644
+index 0000000..1bf6c95
+--- /dev/null
++++ b/src/system/components/message-actions/print-message.ts
+@@ -0,0 +1,24 @@
++import { escapeHtml } from "@mailflare/plugin-sdk/host/components/compose/rich-text-utils";
++
++/**
++ * SLR change: prints the open mail exactly as the page shows it: cleaned, and with remote pictures only if they were allowed.
++ * The frame runs no scripts.
++ */
++export function printMessage(messageId: string, title: string, lines: string[]) {
++	const article = document.querySelector(`article[data-message-id="${CSS.escape(messageId)}"]`);
++	const drawn = Array.from(article?.querySelectorAll("*") ?? []).find((element) => element.shadowRoot)?.shadowRoot?.innerHTML
++		?? `<pre style="white-space:pre-wrap;font:inherit">${escapeHtml(article?.querySelector("pre")?.textContent ?? "")}</pre>`;
++	const frame = document.createElement("iframe");
++	frame.setAttribute("sandbox", "allow-same-origin allow-modals");
++	frame.setAttribute("aria-hidden", "true");
++	frame.style.cssText = "position:fixed;left:-10000px;width:800px;height:600px;border:0";
++	frame.srcdoc = `<!doctype html><title>${escapeHtml(title)}</title><body style="font:14px/1.5 Arial,sans-serif"><h2>${escapeHtml(title)}</h2><p>${lines.map(escapeHtml).join("<br>")}</p><hr>${drawn}`;
++	frame.onload = () => {
++		const view = frame.contentWindow;
++		if (!view) return;
++		view.addEventListener("afterprint", () => frame.remove());
++		view.focus();
++		view.print();
++	};
++	document.body.appendChild(frame);
++}
 diff --git a/src/system/components/messages/message-folder-configs.ts b/src/system/components/messages/message-folder-configs.ts
 index 2130c18..fb61d26 100644
 --- a/src/system/components/messages/message-folder-configs.ts
@@ -1097,10 +1198,18 @@ index 2130c18..fb61d26 100644
  	emptyText: "No archived emails",
  	hrefPrefix: "/archived",
 diff --git a/src/system/components/messages/message-folder-page.tsx b/src/system/components/messages/message-folder-page.tsx
-index af86f65..c636acb 100644
+index af86f65..588a866 100644
 --- a/src/system/components/messages/message-folder-page.tsx
 +++ b/src/system/components/messages/message-folder-page.tsx
-@@ -562,7 +562,7 @@ export function MessageFolderPage({
+@@ -22,6 +22,7 @@ import { useHasHover, useIsMobile } from "@mailflare/plugin-sdk/host/components/
+ import { useMessageCounts } from "@mailflare/plugin-sdk/host/hooks/use-message-counts";
+ import { useMessages } from "../../hooks/use-messages";
+ import type { BulkMessageAction } from "@mailflare/plugin-sdk/host/app/api/messages/bulk/types";
++import { dispatchMessagesChanged } from "@mailflare/plugin-sdk/host/lib/messages/change-events";
+ import type { Message } from "@mailflare/plugin-sdk/host/hooks/types";
+ import { setMessageDragData } from "@mailflare/plugin-sdk/host/lib/messages/drag-utils";
+ import { BulkMessageToolbar } from "./bulk-message-toolbar";
+@@ -562,7 +563,7 @@ export function MessageFolderPage({
  	const usesSharedListState = listState !== null;
  	const [internalOffset, setInternalOffset] = useState(0);
  	const [internalSelectedMessages, setInternalSelectedMessages] = useState<
@@ -1109,6 +1218,46 @@ index af86f65..c636acb 100644
  	>([]);
  	const [internalUnreadOnly] = useState(false);
  	const [pendingBulkAction, setPendingBulkAction] = useState(false);
+@@ -941,6 +942,29 @@ export function MessageFolderPage({
+ 		}
+ 	}
+ 
++	/** SLR change: every unread mail of this view, also beyond the loaded page. */
++	async function markAllRead() {
++		if (!await confirmDestructive(`Mark all ${titleUnread} unread emails in "${title}" as read?`)) return;
++		setPendingBulkAction(true);
++		setActionError(null);
++		try {
++			const params = getMessageQueryParams(config.folder, selectedMailbox?.id, { query, limit: 100, read: "unread", labelId: config.labelId }, config.folderId);
++			let previous = "";
++			for (;;) {
++				const ids = ((await fetchMessageList(params, true)).messages ?? []).map((message) => message.id);
++				// The same page again means nothing changed (no permission), so stop instead of asking forever.
++				if (ids.length === 0 || ids.join() === previous) break;
++				previous = ids.join();
++				await runBulkMessageAction(ids, "read", false, undefined, { undo: false });
++			}
++		} catch {
++			setActionError(t("actions.error.update"));
++		} finally {
++			setPendingBulkAction(false);
++			dispatchMessagesChanged();
++		}
++	}
++
+ 	const refreshButton = (
+ 		<MessageListRefreshButton
+ 			disabled={mailboxesLoading}
+@@ -1100,6 +1124,9 @@ export function MessageFolderPage({
+ 						</>
+ 					)}
+ 					{refreshButton}
++					{titleUnread > 0 && !query.trim() && config.folder !== "spam" && config.folder !== "trash" && (
++						<ToolbarButton label="Mark all as read" icon={<MailOpen size={18} />} onClick={() => void markAllRead()} disabled={pendingBulkAction} />
++					)}
+ 					{(selectedIds.length === 0 || compact) && (
+ 						<>
+ 							{permanentDeleteFolder && (
 diff --git a/src/system/components/messages/message-list-row-actions.tsx b/src/system/components/messages/message-list-row-actions.tsx
 index 3431368..b01f988 100644
 --- a/src/system/components/messages/message-list-row-actions.tsx
@@ -1124,19 +1273,20 @@ index 3431368..b01f988 100644
  	const canTrash = folder !== "spam" && folder !== "trash";
  	const canDeleteForever = folder === "spam" || folder === "trash";
 diff --git a/src/system/lib/incoming/process.ts b/src/system/lib/incoming/process.ts
-index af037be..50b00e4 100644
+index af037be..fd44bfb 100644
 --- a/src/system/lib/incoming/process.ts
 +++ b/src/system/lib/incoming/process.ts
-@@ -23,7 +23,7 @@ import { inboundAttachmentLimitReason } from "@mailflare/plugin-sdk/host/lib/ema
+@@ -23,7 +23,8 @@ import { inboundAttachmentLimitReason } from "@mailflare/plugin-sdk/host/lib/ema
  import { inboundMessageId } from "@mailflare/plugin-sdk/host/lib/email/inbound-id";
  import { extractUnsubscribeLinkFromBody, extractUnsubscribeUrlFromRaw } from "@mailflare/plugin-sdk/host/lib/email/unsubscribe";
  import { resolveThreadId } from "@mailflare/plugin-sdk/host/lib/email/threading";
 -import { applyFolderLabel } from "@mailflare/plugin-sdk/host/lib/labels/service";
 +import { applyFolderLabel, labelsForRows } from "@mailflare/plugin-sdk/host/lib/labels/service";
++import { findMuted } from "../labels/muted";
  import { normalizeMessageId } from "@mailflare/plugin-sdk/host/lib/email/thread-lookup";
  import { analyzeSpam, observeSpamSender } from "@mailflare/plugin-sdk/host/lib/spam/service";
  import { getMailboxNotificationUserIds, notifyUsersOfNewMessage } from "@mailflare/plugin-sdk/host/lib/realtime/utils";
-@@ -87,6 +87,23 @@ export async function processInboundMessage(
+@@ -87,6 +88,24 @@ export async function processInboundMessage(
  		eq(messages.rawR2Key, payload.rawR2Key),
  	)).limit(1);
  	if (stored) {
@@ -1152,15 +1302,16 @@ index af037be..50b00e4 100644
 +				content: [copy.textBody, copy.htmlBody, copy.snippet].filter(Boolean).join(" "),
 +				headers: payload.headers,
 +			});
++			const labels = (await labelsForRows(db, [copy])).get(copy.id);
 +			if (again.folderId) await applyFolderLabel(db, decision.mailbox.mailboxId, copy.threadId || copy.id, again.folderId);
-+			else if (again.status === "received" && copy.status === "archived" && !copy.read && Date.now() - copy.createdAt.getTime() < 30 * 60_000 && (await labelsForRows(db, [copy])).size) {
++			else if (again.status === "received" && copy.status === "archived" && !copy.read && Date.now() - copy.createdAt.getTime() < 30 * 60_000 && labels && !findMuted(labels)) {
 +				await db.update(messages).set({ status: "received" }).where(eq(messages.id, copy.id));
 +			}
 +		}
  		try {
  			const [existing] = await db.select().from(messages).where(eq(messages.id, stored.id)).limit(1);
  			if (existing && Date.now() - existing.createdAt.getTime() < 30 * 60_000) await scheduleAutoDraft(env, { mailboxId: decision.mailbox.mailboxId, sourceMessageId: existing.id, ownerUserId: decision.mailbox.userId, sender: existing.fromAddr, headers: payload.headers, status: existing.status, folderId: existing.folderId, spamVerdict: existing.spamVerdict, spamAnalysisError: existing.spamAnalysisError });
-@@ -160,10 +177,12 @@ export async function processInboundMessage(
+@@ -160,10 +179,12 @@ export async function processInboundMessage(
  			fingerprint: spamAnalysis?.fingerprint ?? "",
  		};
  	}
@@ -1175,21 +1326,25 @@ index af037be..50b00e4 100644
  	const filedLabelId = status === "spam" || status === "trash" ? null : destination.folderId;
  	const folderId = null;
  	// A contact the database cannot hold (e.g. an over-long address) must not lose the mail.
-@@ -203,6 +222,8 @@ export async function processInboundMessage(
+@@ -202,7 +223,12 @@ export async function processInboundMessage(
+ 		threadId = normalizeMessageId(parsed.messageId) ?? newId("thr");
  	}
  
++	// SLR change: an answer in a muted conversation skips the Inbox and makes no alert.
++	const muted = status === "received" && !!findMuted((await labelsForRows(db, [{ id: messageId, mailboxId: decision.mailbox.mailboxId, threadId }])).get(messageId));
++
  	try {
 +		// SLR change: the label goes first, so a second copy of the same mail can see that a rule filed this one.
 +		if (filedLabelId) await applyFolderLabel(db, decision.mailbox.mailboxId, threadId || messageId, filedLabelId);
  		const inserted = await db.insert(messages).values({
  			id: messageId,
  			userId: decision.mailbox.userId,
-@@ -219,9 +240,10 @@ export async function processInboundMessage(
+@@ -219,9 +245,10 @@ export async function processInboundMessage(
  			textBody: parsed.text,
  			htmlBody: parsed.html,
  			rawR2Key: payload.rawR2Key,
 -			status,
-+			status: filedLabelId ? "archived" : status,
++			status: filedLabelId || muted ? "archived" : status,
  			// The From header is forgeable, so mail "from yourself" is not treated as already read.
 -			read: false,
 +			read: !!destination.read && status === "received",
@@ -1197,7 +1352,7 @@ index af037be..50b00e4 100644
  			threadId,
  			inReplyTo: parsed.inReplyTo,
  			references: parsed.references.length ? parsed.references.join(" ") : null,
-@@ -234,8 +256,13 @@ export async function processInboundMessage(
+@@ -234,8 +261,13 @@ export async function processInboundMessage(
  			spamAnalyzedAt: spamAnalysis ? new Date() : null,
  			spamAnalysisError,
  		}).onConflictDoNothing().returning({ id: messages.id });
@@ -1207,18 +1362,71 @@ index af037be..50b00e4 100644
 +			// SLR change: another copy was stored a moment earlier. A copy to an alias adds its folder to that mail (this copy's own
 +			// thread id can differ); the copy sent to you puts it in the Inbox.
 +			if (filedLabelId) await applyFolderLabel(db, decision.mailbox.mailboxId, messageId, filedLabelId);
-+			else if (status === "received") await db.update(messages).set({ status }).where(and(eq(messages.id, messageId), eq(messages.status, "archived"), eq(messages.read, false)));
++			else if (status === "received" && !muted) await db.update(messages).set({ status }).where(and(eq(messages.id, messageId), eq(messages.status, "archived"), eq(messages.read, false)));
 +			return;
 +		}
  		await storeMessageAttachments(env, messageId, parsed.attachments);
  		if (status !== "spam" && status !== "trash") {
  			try {
-@@ -309,7 +336,7 @@ export async function processInboundMessage(
+@@ -309,7 +341,7 @@ export async function processInboundMessage(
  			contact,
  			subject: parsed.subject,
  			category,
 -		}), { silent: isSilentPromotion(category, mode) });
-+		}), { silent: isSilentPromotion(category, mode) || !!destination.read });
++		}), { silent: isSilentPromotion(category, mode) || !!destination.read || muted });
  	}
  	// Spam and blocked mail carry an unauthenticated From; consumers acting on it would be fooled.
  	if (status !== "spam" && status !== "trash") {
+diff --git a/src/system/lib/labels/client.ts b/src/system/lib/labels/client.ts
+index 67ea264..edce625 100644
+--- a/src/system/lib/labels/client.ts
++++ b/src/system/lib/labels/client.ts
+@@ -2,8 +2,9 @@
+ 
+ import { useEffect, useState } from "react";
+ import { authFetch } from "@mailflare/plugin-sdk/host/lib/auth/client";
+-import { invalidateFolderCache } from "@mailflare/plugin-sdk/host/lib/folders/client";
++import { getMailboxFolders, invalidateFolderCache } from "@mailflare/plugin-sdk/host/lib/folders/client";
+ import type { LabelChip } from "@mailflare/plugin-sdk/host/lib/labels/types";
++import { findMuted, MUTED_FOLDER } from "./muted";
+ 
+ async function readError(response: Response, fallback: string) {
+ 	const body = (await response.json().catch(() => null)) as { error?: unknown } | null;
+@@ -30,6 +31,25 @@ export async function getConversationLabels(messageId: string): Promise<LabelChi
+ 	return labels ?? [];
+ }
+ 
++/** SLR change: mutes a conversation, or lets it speak again. The folder is made at the first mute. */
++export async function setConversationMuted(messageId: string, mailboxId: string, muted: boolean): Promise<void> {
++	const { folders = [] } = await getMailboxFolders<{ folders?: LabelChip[] }>(mailboxId);
++	let folderId = findMuted(folders)?.id;
++	if (!folderId && !muted) return;
++	if (!folderId) {
++		const response = await authFetch("/api/folders", {
++			method: "POST",
++			headers: { "Content-Type": "application/json" },
++			body: JSON.stringify({ mailboxId, name: MUTED_FOLDER, color: "#0d9488" }),
++		});
++		if (!response.ok) throw new Error(await readError(response, "Unable to create the folder"));
++		folderId = ((await response.json()) as { id: string }).id;
++		invalidateFolderCache();
++		window.dispatchEvent(new Event("mailflare:folders-changed"));
++	}
++	await setConversationLabel(messageId, folderId, muted);
++}
++
+ /** Deletes a label. Full access is required; it comes off every conversation. */
+ export async function deleteLabel(labelId: string): Promise<void> {
+ 	const response = await authFetch(`/api/folders?id=${encodeURIComponent(labelId)}`, { method: "DELETE" });
+diff --git a/src/system/lib/labels/muted.ts b/src/system/lib/labels/muted.ts
+new file mode 100644
+index 0000000..8ccbdb1
+--- /dev/null
++++ b/src/system/lib/labels/muted.ts
+@@ -0,0 +1,6 @@
++/** SLR change: a conversation is muted while it is in this folder. New answers are then archived without an alert. */
++export const MUTED_FOLDER = "Muted";
++
++export function findMuted<T extends { name: string }>(labels: T[] | undefined): T | undefined {
++	return labels?.find((label) => label.name.toLowerCase() === MUTED_FOLDER.toLowerCase());
++}
