@@ -5,6 +5,12 @@ import { createdMigrationTables, MIGRATION_FOLDERS } from "./plugin-migration-fi
 
 export const PRESETS = ["minimal", "full", "legacy"];
 
+/**
+ * SLR change: plugins this installation never builds, lists or offers. One spam filter: SpamLite takes over the scoring
+ * and hides from SpamML who the sender is, so trusted senders land in Spam.
+ */
+export const REMOVED_PLUGINS = ["email-spamlite"];
+
 function parseVersion(version) {
 	const match = /^(\d+)\.(\d+)\.(\d+)/.exec(version);
 	if (!match) throw new Error(`Invalid version "${version}"`);
@@ -557,8 +563,7 @@ export function selectPlugins({ catalog, list, preset, coreVersion, required = [
 	const warnings = [];
 	const selected = new Set([...required, ...catalog.filter((plugin) => plugin.required).map((plugin) => plugin.id)]);
 	const legacy = catalog.filter((plugin) => plugin.legacy);
-	// SLR change: one spam filter. SpamLite takes over the scoring and hides from SpamML who the sender is, so trusted senders land in Spam.
-	if (preset === "full" || (!preset && !list?.plugins.length)) for (const plugin of catalog.filter(({ id }) => id !== "email-spamlite")) selected.add(plugin.id);
+	if (preset === "full" || (!preset && !list?.plugins.length)) for (const plugin of catalog) selected.add(plugin.id);
 	else if (preset === "legacy") for (const plugin of legacy) selected.add(plugin.id);
 	else if (!preset) {
 		for (const id of list.plugins) {

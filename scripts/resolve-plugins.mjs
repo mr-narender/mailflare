@@ -13,7 +13,7 @@ import { fileURLToPath } from "node:url";
 import { build, transform } from "esbuild";
 import { pluginFolders } from "./plugin-dirs.mjs";
 import { checkMigrationFiles, readMigrationFiles } from "./plugin-migration-files.mjs";
-import { ALWAYS_BUILT, buildDatabaseDriver, DEFAULT_CONFIG_TEXT, dependencyMap, importViolation, oldNameMap, orderByDependencies, parseListFile, patchesGlobals, PLUGIN_ORGANIZATION, renameDependencies, requiredPluginProblems, scanCorePaths, schemaTableNames, selectPlugins, storageRequired, validateAppPaths, validateSettingAddresses, validateListVersions, withDependencies, withMinimumVersions, keepPreviousProviders, validateOwnedTables, validateSdkRanges, pluginOwners } from "./resolve-plugins-utils.mjs";
+import { ALWAYS_BUILT, buildDatabaseDriver, DEFAULT_CONFIG_TEXT, dependencyMap, importViolation, oldNameMap, orderByDependencies, parseListFile, patchesGlobals, PLUGIN_ORGANIZATION, renameDependencies, REMOVED_PLUGINS, requiredPluginProblems, scanCorePaths, schemaTableNames, selectPlugins, storageRequired, validateAppPaths, validateSettingAddresses, validateListVersions, withDependencies, withMinimumVersions, keepPreviousProviders, validateOwnedTables, validateSdkRanges, pluginOwners } from "./resolve-plugins-utils.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const readJson = (path) => JSON.parse(readFileSync(path, "utf8"));
@@ -120,7 +120,7 @@ const identifier = (id) => id.replace(/-(\w)/g, (_, letter) => letter.toUpperCas
 
 async function main() {
 	// A plugin that needs another by an old id keeps working: the dependency is read as the current id.
-	const catalog = renameDependencies(readCatalog());
+	const catalog = renameDependencies(readCatalog()).filter(({ id }) => !REMOVED_PLUGINS.includes(id));
 	const coreTables = new Set(schemaTableNames(readFileSync(join(root, "src", "db", "schema", "index.ts"), "utf8")));
 	const migrationFiles = new Map(catalog.map((plugin) => [plugin.id, readMigrationFiles(plugin)]));
 	validateOwnedTables(catalog, coreTables, migrationFiles);

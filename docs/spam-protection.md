@@ -33,7 +33,6 @@ Learning is per mailbox and uses only your feedback.
 Scores run from 0 to 100. Mailflare itself checks blocked senders, the sender checks (SPF, DKIM, DMARC) and what you know about the sender. A spam filter plugin adds the rest.
 
 - **SpamML** (default): a small model that runs on your server and adds points for mail that reads like spam or phishing. It learns from your **Spam** and **Not spam** choices, per mailbox. A trusted, proven sender is not flagged.
-- **SpamLite**: a rule-based filter (links, lookalike senders, blocklists, sender reputation, learned words). Installs that pin Email below 1.1.0 keep it; others can add it as the `email-spamlite` plugin.
 
 - **40–69:** marked suspicious. It stays in its normal folder unless it reaches your Spam score.
 - If analysis fails, mail is delivered normally.
@@ -45,15 +44,7 @@ To protect your own brand names from lookalike senders, list them under **Admin 
 
 ## Privacy
 
-Message bodies never leave your installation. SpamML sends nothing out. SpamLite can look up the sender's IP and the sender and link domains:
-
-| Lookup | Needs |
-| --- | --- |
-| Spamhaus DQS | Your key |
-| abuse.ch URLhaus | Your key |
-| Domain age (rdap.org) | On unless turned off |
-
-Set the keys and the domain age switch on SpamLite's **Spam filter** page, listed under Email in Admin. Redirects are followed only to public HTTPS hosts.
+Message bodies never leave your installation. SpamML sends nothing out.
 
 Mail is accepted before analysis. Mail that is only forwarded is not filtered.
 
