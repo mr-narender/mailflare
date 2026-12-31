@@ -29,8 +29,8 @@ export function writeRulePattern(matchValue: string, extras?: RuleExtras): strin
 	return used ? PREFIX + JSON.stringify(extras) : matchValue;
 }
 
-export function readRuleExtras(pattern: string): RuleExtras | null {
-	if (!pattern.startsWith(PREFIX)) return null;
+export function readRuleExtras(pattern: string | null): RuleExtras | null {
+	if (!pattern?.startsWith(PREFIX)) return null;
 	try {
 		return ruleExtrasSchema.parse(JSON.parse(pattern.slice(PREFIX.length)));
 	} catch {
