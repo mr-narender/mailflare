@@ -31,6 +31,8 @@ jobs:
       - run: npm ci
       # Lint, the type check and one test read the generated migration bundle.
       - run: npm run db:bundle
+      # SLR change: check the email plugin as we ship it. Not git apply: inside a checkout it skips every file without an error.
+      - run: patch -p1 -F0 -d extensions/plugin-app-email < plugin-app-email.patch
       - run: npm run lint
       - run: npx tsc --noEmit
       # Tests of released plugins name their own files as extensions/plugin-<id>, so the links become plain

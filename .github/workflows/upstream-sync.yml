@@ -59,6 +59,8 @@ jobs:
           set -eu
           npm ci
           npm run db:bundle
+          # Not git apply: inside a checkout it skips every file without an error.
+          patch -p1 -F0 -d extensions/plugin-app-email < plugin-app-email.patch
           npm run lint
           npx tsc --noEmit
           for link in extensions/plugin-*; do
@@ -69,7 +71,6 @@ jobs:
             fi
           done
           bash scripts/slr-tests.sh
-          (cd extensions/plugin-app-email && git apply "$GITHUB_WORKSPACE/plugin-app-email.patch" && grep -q "SLR change" src/routes/messages/route.ts)
           npm run build:node
 
   push:
