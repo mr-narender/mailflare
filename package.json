@@ -120,7 +120,6 @@
     "tailwind-merge": "^3.6.0",
     "tldts": "^7.4.16",
     "vinext": "1.0.0-beta.13",
-    "workers-ai-provider": "^4.0.0",
     "ws": "^8.21.0",
     "zod": "^4.6.7"
   },

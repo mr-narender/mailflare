@@ -2690,7 +2690,7 @@
 	"agent.panel.exitFullTitle": "Exit full size",
 	"agent.panel.fullTitle": "Full size",
 	"agent.panel.close": "Close assistant",
-	"agent.panel.configureProvider": "Configure an AI provider to use chat and auto-drafts.",
+	"agent.panel.configureProvider": "The assistant has no AI provider yet. The main admin can add one under Admin → Agent.",
 	"agent.panel.welcome": "How can I help you today?",
 	"agent.panel.autoDraftReady": "Auto-draft ready",
 	"agent.panel.openDraft": "Open draft",

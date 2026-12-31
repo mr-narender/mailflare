@@ -7,7 +7,7 @@ import { agentChatMessages, agentConversations, mailboxAgentSettings, messages }
 import { getMailboxAccessLevel } from "@/lib/mailboxes/access";
 import { newId } from "@/lib/ids";
 import { agentSystemPrompt, getAgentModel } from "./model";
-import { agentProviderErrorMessage } from "./errors";
+import { agentChatErrorMessage, agentProviderErrorMessage, AgentProviderUnavailable } from "./errors";
 import { getAgentEnabled } from "./provider";
 import { recordAiUsage } from "@/lib/ai/usage";
 import { fileTools } from "./file-tools";
@@ -29,6 +29,8 @@ import { normalizeTimeZone } from "@/lib/time/utils";
 import { chatToolFilter } from "./tool-routing";
 import type { ToolSet } from "ai";
 
+/** A reply can take many steps, each with its own limit in model-fetch; this bounds all of them together. */
+const WHOLE_REPLY_MS = 15 * 60_000;
 /** Room for a table of emails; ordinary replies stay short because the prompt asks for it. */
 const MAX_OUTPUT_TOKENS = 8_000;
 /** Tool-using steps one reply may take. */
@@ -85,7 +87,7 @@ export async function createAgentChatStream(context: AgentToolContext, text: str
 	if (!await getAgentEnabled(context.env)) throw new Error("Assistant is disabled");
 	const [settings] = await db.select().from(mailboxAgentSettings).where(eq(mailboxAgentSettings.mailboxId, context.mailboxId)).limit(1);
 	const selection = await getAgentModel(context.env, settings?.modelId);
-	if (!selection) throw new Error("AI provider is not configured");
+	if (!selection) throw new Error("The assistant has no AI provider yet. The main admin can add one under Admin → Agent.");
 	// Ignored unless it is in this mailbox and visible to the user, matching get_email.
 	const [current] = currentMessageId ? await db.select({ id: messages.id, status: messages.status, userId: messages.userId, privateDraft: messages.privateDraft }).from(messages).where(and(eq(messages.id, currentMessageId), eq(messages.mailboxId, context.mailboxId))).limit(1) : [];
 	const openEmailId = current && !isOthersDraft(current, context.user.id) ? current.id : null;
@@ -141,7 +143,8 @@ export async function createAgentChatStream(context: AgentToolContext, text: str
 	// Email, Calendar, Contacts and any other plugin bring their own tools; only those that are on are listed.
 	const appTools = await assistantPluginTools(context.env, { ...context, openEmailId } as never);
 	const tools: ToolSet = { ...appTools, ...docsTools(), ...pluginTools(context), ...(await accountTools(context)), ...(files.length ? fileTools(files) : {}), ...(mcpServers.length ? mcpTools(context, mcpServers) : {}) };
-	const result = streamText({ model: selection.model, system: agentSystemPrompt(settings?.instructions ?? "", timeZone) + mcpSystemPrompt(mcpServers), messages: prompt, tools, prepareStep, stopWhen: stepCountIs(MAX_STEPS), maxOutputTokens: MAX_OUTPUT_TOKENS, abortSignal: signal, onStepFinish: async ({ usage }) => { await recordAiUsage({ env: context.env, details: selection, usage, source: "chat" }); } });
+	const limit = AbortSignal.timeout(WHOLE_REPLY_MS);
+	const result = streamText({ model: selection.model, system: agentSystemPrompt(settings?.instructions ?? "", timeZone) + mcpSystemPrompt(mcpServers), messages: prompt, tools, prepareStep, stopWhen: stepCountIs(MAX_STEPS), maxOutputTokens: MAX_OUTPUT_TOKENS, abortSignal: AbortSignal.any([...(signal ? [signal] : []), limit]), onError: ({ error }) => console.error("Assistant provider failed:", agentProviderErrorMessage(error)), onStepFinish: async ({ usage }) => { await recordAiUsage({ env: context.env, details: selection, usage, source: "chat" }); } });
 	const encoder = new TextEncoder();
 	const id = conversation.id;
 	const stream = new ReadableStream<Uint8Array>({
@@ -153,6 +156,7 @@ export async function createAgentChatStream(context: AgentToolContext, text: str
 			let thinkingFrom = 0;
 			let thinkingTo = 0;
 			let proposed = false;
+			let failure = "";
 			const emit = (event: unknown) => controller.enqueue(encoder.encode(`${JSON.stringify(event)}\n`));
 			// Each stretch of thinking is stored on its own, so a reload shows the same blocks as the live reply.
 			const saveReasoning = async () => {
@@ -214,13 +218,19 @@ export async function createAgentChatStream(context: AgentToolContext, text: str
 						await db.insert(agentChatMessages).values({ id: newId("chat"), conversationId: id, role: "tool", toolName: part.toolName, content: message });
 						emit({ type: "tool", id: part.toolCallId, name: part.toolName, state: "failed", result: message });
 					} else if (part.type === "error") {
-						emit({ type: "error", message: agentProviderErrorMessage(part.error) });
+						failure = agentChatErrorMessage(part.error);
 					}
 				}
 				await saveReasoning();
 				// A reply that ends with nothing to read, or in the middle of its work, is always reported.
 				const finish = await Promise.resolve(result.finishReason).catch(() => undefined);
-				if (finish === "tool-calls") {
+				// A connection that just closes gives no error, only an answer without a reason for its end.
+				const raw = await Promise.resolve(result.rawFinishReason).catch(() => undefined);
+				if (!failure && !signal?.aborted && (limit.aborted || (finish === "other" && !raw))) failure = agentChatErrorMessage(new AgentProviderUnavailable());
+				if (failure) {
+					response = [response.trim(), failure].filter(Boolean).join("\n\n");
+					emit({ type: "error", message: failure });
+				} else if (finish === "tool-calls") {
 					const notice = "The assistant used all its steps before it finished. Send \"continue\" to carry on.";
 					response = [response.trim(), notice].filter(Boolean).join("\n\n");
 					emit({ type: "error", message: notice });
@@ -234,8 +244,9 @@ export async function createAgentChatStream(context: AgentToolContext, text: str
 				emit({ type: "done" });
 			} catch (error) {
 				await saveReasoning();
+				if (!signal?.aborted) response = [response.trim(), agentChatErrorMessage(error)].filter(Boolean).join("\n\n");
 				if (response.trim()) await db.insert(agentChatMessages).values({ id: newId("chat"), conversationId: id, role: "assistant", content: response });
-				emit({ type: "error", message: agentProviderErrorMessage(error) });
+				emit({ type: "error", message: agentChatErrorMessage(error) });
 			} finally {
 				controller.close();
 			}

@@ -27,3 +27,27 @@ export function agentProviderErrorMessage(error: unknown): string {
 	if (!message) return "The assistant could not finish this request";
 	return code ? `AI provider error ${code}: ${message}` : message;
 }
+
+/** The provider cannot be reached, stays silent or breaks off. Never retried on the spot. */
+export class AgentProviderUnavailable extends Error {
+	override name = "AgentProviderUnavailable";
+}
+
+const UNAVAILABLE = "The assistant is not available right now. Your mail keeps working.";
+const BROKEN_ANSWER = new Set(["AgentProviderUnavailable", "TimeoutError", "AI_JSONParseError", "AI_TypeValidationError", "AI_InvalidResponseDataError", "AI_EmptyResponseBodyError", "AI_NoOutputGeneratedError"]);
+
+/** One plain sentence for the chat when the provider fails. The cause may sit inside a retry error. */
+export function agentChatErrorMessage(error: unknown): string {
+	let details = asRecord(error);
+	for (let depth = 0; details && depth < 6; depth++) {
+		const status = Number(details.statusCode);
+		if (status === 401 || status === 403) return "The AI provider refused the saved token. The main admin can replace it under Admin → Agent.";
+		if (status === 404) return "The AI provider does not know this model or address. The main admin can change it under Admin → Agent.";
+		if (status === 429) return "The AI provider is temporarily rate-limited. Retry shortly or choose another model.";
+		if (status === 408 || status >= 500 || BROKEN_ANSWER.has(String(details.name))) return UNAVAILABLE;
+		const next = asRecord(details.lastError ?? details.cause);
+		if (!next) break;
+		details = next;
+	}
+	return agentProviderErrorMessage(details ?? error);
+}

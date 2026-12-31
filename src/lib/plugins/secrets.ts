@@ -11,6 +11,11 @@ function secretKey(env: CloudflareEnv): string | null {
 	return key && key.length >= MIN_KEY_LENGTH ? key : null;
 }
 
+export const isSealedSecret = (stored: string): boolean => stored.startsWith(PREFIX);
+
+/** Whether secrets are encrypted here; without a key `sealSecret` returns them as they are. */
+export const canSealSecrets = (env: CloudflareEnv): boolean => secretKey(env) !== null;
+
 async function cryptoKey(secret: string): Promise<CryptoKey> {
 	const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(secret));
 	return crypto.subtle.importKey("raw", digest, "AES-GCM", false, ["encrypt", "decrypt"]);
