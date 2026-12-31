@@ -35,6 +35,9 @@ export async function resolveRuleTarget(
 		return { action: destination, folderId: null, forwardTo: null, keepCopy: false };
 	}
 
+	// SLR change: no folder means the Inbox.
+	if (destination === "inbox") return { action: "store", folderId: null, forwardTo: null, keepCopy: false };
+
 	const folderId = destination.startsWith("folder:") ? destination.slice("folder:".length) : null;
 	if (!folderId) return { error: "Destination is required", status: 400 };
 
