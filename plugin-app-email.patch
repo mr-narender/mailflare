@@ -170,8 +170,57 @@
  	const aliases = await listMailboxAliases(db, id);
  	return NextResponse.json({ aliases });
  }
+--- a/src/routes/messages/counts/route.ts
++++ b/src/routes/messages/counts/route.ts
+@@ -7,6 +7,7 @@
+ import { getEnv } from "@mailflare/plugin-sdk/host/lib/cloudflare";
+ import { scheduledMessageCondition } from "@mailflare/plugin-sdk/host/lib/email/scheduled";
+ import { draftsVisibleTo } from "@mailflare/plugin-sdk/host/lib/email/draft-access";
++import { hasNoLabel } from "@mailflare/plugin-sdk/host/lib/labels/conditions";
+ import { countInboxLabels } from "@mailflare/plugin-sdk/host/lib/labels/service";
+ import { activePromotionModes, applyPromotionCounts, buildMessageCounts } from "./utils";
+ import { loadPromotionModes } from "@mailflare/plugin-sdk/host/lib/promotions/settings";
+@@ -47,7 +48,7 @@
+ 	conditions.push(draftsVisibleTo(user.id));
+ 
+ 	// None of these needs another's result, and each can be a network round trip.
+-	const [rows, labelCounts, modes] = await Promise.all([
++	const [rows, labelCounts, modes, archivedRows] = await Promise.all([
+ 		db
+ 			.select({
+ 				mailboxId: messages.mailboxId,
+@@ -73,9 +74,20 @@
+ 			),
+ 		countInboxLabels(db, and(...conditions)!),
+ 		loadPromotionModes(db, mailboxIds),
++		db
++			.select({ direction: messages.direction, read: messages.read, total: count() })
++			.from(messages)
++			.where(and(...conditions, eq(messages.status, "archived"), isNull(messages.folderId), hasNoLabel()))
++			.groupBy(messages.direction, messages.read),
+ 	]);
+ 
+ 	const counts = buildMessageCounts(rows);
++	// SLR change: archived mail in a folder counts only there.
++	counts.folders.archived = { total: 0, unread: 0 };
++	for (const row of archivedRows) {
++		counts.folders.archived.total += row.total;
++		if (row.direction === "inbound" && !row.read) counts.folders.archived.unread += row.total;
++	}
+ 	for (const [id, labelCount] of Object.entries(labelCounts)) {
+ 		const current = counts.customFolders[id] ?? { total: 0, unread: 0 };
+ 		current.total += labelCount.total;
 --- a/src/routes/messages/navigation/route.ts
 +++ b/src/routes/messages/navigation/route.ts
+@@ -9,7 +9,7 @@
+ import { getCurrentUser } from "@mailflare/plugin-sdk/host/lib/auth/cookies";
+ import { getEnv } from "@mailflare/plugin-sdk/host/lib/cloudflare";
+ import { categoryScopeCondition } from "@mailflare/plugin-sdk/host/lib/promotions/settings";
+-import { hasLabelId } from "@mailflare/plugin-sdk/host/lib/labels/conditions";
++import { hasLabelId, hasNoLabel } from "@mailflare/plugin-sdk/host/lib/labels/conditions";
+ import { getMailboxAccessLevel, listAccessibleMailboxIds } from "@mailflare/plugin-sdk/host/lib/mailboxes/access";
+ import { scopeUnifiedMailboxes } from "@mailflare/plugin-sdk/host/lib/plugins/host";
+ import type { MessageFolder } from "@mailflare/plugin-sdk/host/hooks/types";
 @@ -57,12 +57,13 @@
  
  	if (folder === "inbox") {
@@ -188,9 +237,27 @@
  			if (hidden) conditions.push(hidden);
  		}
  	} else if (folder === "promotions") {
+@@ -87,6 +88,8 @@
+ 	}
+ 	if (folderId) conditions.push(eq(messages.folderId, folderId));
+ 	if (labelId) conditions.push(hasLabelId(labelId));
++	// SLR change: the same rows as the Archived / Inbox list.
++	if (folder === "archived" && !labelId && !folderId) conditions.push(hasNoLabel());
+ 
+ 	const { rows, hasNewer, hasOlder } = await loadNavigationRows(db, conditions, around, windowSize);
+ 
 --- a/src/routes/messages/route.ts
 +++ b/src/routes/messages/route.ts
-@@ -90,8 +90,10 @@
+@@ -20,7 +20,7 @@
+ import type { ListMessage } from "./types";
+ import { decorateMessageList } from "@mailflare/plugin-sdk/host/lib/plugins/host";
+ import { summarizeNotesForRows } from "@mailflare/plugin-sdk/host/lib/notes/service";
+-import { hasLabelId } from "@mailflare/plugin-sdk/host/lib/labels/conditions";
++import { hasLabelId, hasNoLabel } from "@mailflare/plugin-sdk/host/lib/labels/conditions";
+ import { labelsForRows } from "@mailflare/plugin-sdk/host/lib/labels/service";
+ import { isMissingTableError } from "@mailflare/plugin-sdk/host/lib/database-errors";
+ import { parseLimit, parseOffset } from "@mailflare/plugin-sdk/host/lib/api/query-params";
+@@ -90,8 +90,14 @@
  	if (labelId) {
  		conditions.push(hasLabelId(labelId));
  	}
@@ -199,10 +266,14 @@
  	if (status) {
 -		conditions.push(eq(messages.status, status));
 +		conditions.push(labelPage ? inArray(messages.status, ["received", "archived"]) : eq(messages.status, status));
++	}
++	// SLR change: archived mail in a folder is listed only there. A search still looks through all of it.
++	if (status === "archived" && !labelId && !folderId && !query && !title) {
++		conditions.push(hasNoLabel());
  	}
  	// Composer templates are stored as messages but never listed.
  	if (status !== "template") {
-@@ -101,7 +103,7 @@
+@@ -101,7 +107,7 @@
  		conditions.push(isNull(messages.folderId));
  		conditions.push(or(isNull(messages.snoozedUntil), lte(messages.snoozedUntil, new Date()))!);
  		// Promotions is its own view, only for mailboxes that turned it on; the Inbox hides what `separate` mailboxes moved there.
@@ -211,7 +282,7 @@
  		if (hidden) conditions.push(hidden);
  	}
  	if (starred === "true") {
-@@ -126,7 +128,7 @@
+@@ -126,7 +132,7 @@
  				eq(other.threadId, messages.threadId),
  				eq(other.mailboxId, messages.mailboxId),
  				eq(other.read, false),
@@ -230,16 +301,17 @@
    Clock,
    Edit02,
    FileText,
-@@ -61,7 +62,7 @@
+@@ -61,7 +62,8 @@
    getFolderNavCount,
    moveMessagesToSystemFolder,
  } from "./dashboard-nav-utils";
 -import { NavSectionHeader, useSectionOpen } from "@mailflare/plugin-sdk/host/components/nav-section-header";
++import { getMessageDragData } from "@mailflare/plugin-sdk/host/lib/messages/drag-utils";
 +import { useSectionOpen } from "@mailflare/plugin-sdk/host/components/nav-section-header";
  import { ReorderableList } from "./reorderable-list";
  import { readStorage, writeStorage } from "@mailflare/plugin-sdk/host/components/reorderable-list-utils";
  import { SidebarFooter } from "@mailflare/plugin-sdk/host/components/sidebar-footer";
-@@ -92,10 +93,8 @@
+@@ -92,10 +94,8 @@
  
  
  // Drafts, Archived, Spam, Trash and Subscriptions start tucked under "More...".
@@ -251,7 +323,7 @@
  
  const subscribeNothing = () => () => {};
  const hydratedOnClient = () => true;
-@@ -123,9 +122,7 @@
+@@ -123,9 +123,7 @@
    // Storage is read after hydration so the server and first client render agree.
    const hydrated = useSyncExternalStore(subscribeNothing, hydratedOnClient, hydratedOnServer);
    const [moreOpenChoice, setMoreOpen] = useState<boolean | null>(null);
@@ -261,7 +333,7 @@
    const [foldersSectionOpen, toggleFoldersSection] = useSectionOpen("mailflare:nav:folders-section-open");
    const { selectedMailbox, isLoading } = useSelectedMailbox();
    const { counts } = useMessageCounts(selectedMailbox?.id, !isLoading);
-@@ -200,18 +197,12 @@
+@@ -200,18 +198,12 @@
      setMoreOpen(!moreOpen);
    }
  
@@ -280,12 +352,13 @@
  
    useEffect(() => {
      if (!selectedMailbox?.id) return;
-@@ -349,33 +340,57 @@
+@@ -349,33 +341,63 @@
      );
    }
  
 -  const normalMenu = (
-+  // SLR change: folders open under Archived instead of in a section of their own.
++  // SLR change: folders open under Archived instead of in a section of their own. Archived itself lists no mail: it opens and
++  // closes, and archived mail without a folder is in its Inbox.
 +  const archivedItem = (link: NavLink) => (
      <>
 -      <ReorderableList
@@ -302,26 +375,30 @@
 -        ]}
 -      />
 -      {minimal && <hr className="mx-6 my-2 border-neutral-200/70" />}
--      {!minimal && (
+       {!minimal && (
 -        <NavSectionHeader label={t("navigation.folders")} open={foldersSectionOpen} onToggle={toggleFoldersSection}>
 -          {selectedMailbox && (
-+      <div className="relative">
-+        <NavItem link={link} />
-+        {!minimal && (
-+          <button
-+            type="button"
-+            onClick={toggleFoldersSection}
-+            onPointerDown={(event) => event.stopPropagation()}
-+            aria-expanded={foldersSectionOpen}
-+            aria-label={t("navigation.folders")}
-+            className="absolute left-0.5 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-full text-neutral-500 hover:bg-neutral-200"
-+          >
-+            <ChevronRight className={`h-3.5 w-3.5 transition-transform ${foldersSectionOpen ? "rotate-90" : ""}`} />
-+          </button>
-+        )}
-+      </div>
++        <button
++          type="button"
++          onClick={toggleFoldersSection}
++          onDragOver={(event) => event.preventDefault()}
++          onDrop={(event) => {
++            const payload = getMessageDragData(event.dataTransfer);
++            if (!payload) return;
++            event.preventDefault();
++            link.onMessageDrop?.(payload.messageIds);
++          }}
++          aria-expanded={foldersSectionOpen}
++          className="relative flex h-8 w-full items-center gap-4 rounded-r-full pl-7 text-left text-[13.6px] text-neutral-700 transition-colors hover:bg-neutral-200/60 max-md:min-h-11 max-md:text-base"
++        >
++          <ChevronRight className={`absolute left-1.5 h-3.5 w-3.5 text-neutral-500 transition-transform ${foldersSectionOpen ? "rotate-90" : ""}`} aria-hidden="true" />
++          <Archive size={18} strokeWidth={2} className="max-md:h-5 max-md:w-5" aria-hidden="true" />
++          <span className="text-[13.6px]">{link.label}</span>
++        </button>
++      )}
 +      {(minimal || foldersSectionOpen) && (
 +        <div className={minimal ? undefined : "pl-6"} onPointerDown={(event) => event.stopPropagation()}>
++          <NavItem link={minimal ? link : { ...link, label: t("navigation.inbox"), icon: Inbox }} />
 +          {[...folders].sort((a, b) => a.name.localeCompare(b.name)).map((folder) => (
 +              <NavItem
 +                key={folder.id}
@@ -359,7 +436,7 @@
                  </button>
                </DialogTrigger>
                <DialogContent>
-@@ -435,52 +450,26 @@
+@@ -435,52 +457,26 @@
                </DialogContent>
              </Dialog>
            )}
@@ -428,6 +505,19 @@
      </>
    );
  
+--- a/src/system/components/messages/message-folder-configs.ts
++++ b/src/system/components/messages/message-folder-configs.ts
+@@ -71,8 +71,8 @@
+ 
+ export const archivedFolderConfig: MessageFolderConfig = {
+ 	folder: "archived",
+-	title: "Archived",
+-	titleKey: "navigation.archived",
++	// SLR change: this page lists only the archived mail that is in no folder.
++	title: "Archived / Inbox",
+ 	emptyTextKey: "folder.empty.archived",
+ 	emptyText: "No archived emails",
+ 	hrefPrefix: "/archived",
 --- a/src/system/components/messages/message-list-row-actions.tsx
 +++ b/src/system/components/messages/message-list-row-actions.tsx
 @@ -34,7 +34,8 @@
@@ -518,6 +608,45 @@
  		await storeMessageAttachments(env, messageId, parsed.attachments);
  		if (status !== "spam" && status !== "trash") {
  			try {
+--- /dev/null
++++ b/tests/archived-folders.test.mjs
+@@ -0,0 +1,36 @@
++// SLR change: Archived / Inbox holds only the archived mail that is in no folder.
++import assert from "node:assert/strict";
++import test from "node:test";
++import { call, loadRoutes, request, seed } from "../../../tests/promotions-route-harness.mjs";
++
++const m = await loadRoutes("archived-folders", `
++	export * as list from "./extensions/plugin-app-email/src/routes/messages/route.ts";
++	export * as navigation from "./extensions/plugin-app-email/src/routes/messages/navigation/route.ts";
++	export * as counts from "./extensions/plugin-app-email/src/routes/messages/counts/route.ts";
++`);
++
++const ids = (result) => result.body.messages.map((row) => row.id).sort();
++
++test("archived mail in a folder is listed and counted only there", async (t) => {
++	const { db } = await seed(t, m);
++	db.exec("INSERT INTO folders (id, user_id, mailbox_id, name, created_at) VALUES ('f', 'u', 'a', 'support', 1)");
++	const insert = db.prepare("INSERT INTO messages (id, user_id, mailbox_id, thread_id, direction, from_addr, to_addr, subject, status, read, created_at) VALUES (?, 'u', 'a', ?, 'inbound', 'x@x.test', 'o@one.test', 'hello', ?, 0, ?)");
++	insert.run("plain", null, "archived", 1);
++	insert.run("filed", null, "archived", 2);
++	insert.run("filed-thread", "thread", "archived", 3);
++	insert.run("inbox", null, "received", 4);
++	const label = db.prepare("INSERT INTO conversation_labels (id, folder_id, mailbox_id, thread_key, created_at) VALUES (?, 'f', 'a', ?, 1)");
++	label.run("l1", "filed");
++	label.run("l2", "thread");
++
++	for (const group of ["", "&group=thread"]) {
++		assert.deepEqual(ids(await call(m.list.GET, request(`/api/messages?mailboxId=a&status=archived${group}`))), ["plain"]);
++		assert.deepEqual(ids(await call(m.navigation.GET, request(`/api/messages/navigation?mailboxId=a&folder=archived${group}`))), ["plain"]);
++	}
++	assert.deepEqual(ids(await call(m.list.GET, request("/api/messages?mailboxId=a&direction=inbound&status=received&labelId=f"))), ["filed", "filed-thread"]);
++	assert.deepEqual(ids(await call(m.list.GET, request("/api/messages?mailboxId=a&status=archived&q=from:x@x.test"))), ["filed", "filed-thread", "plain"], "a search looks through all archived mail");
++	const { counts } = (await call(m.counts.GET, request("/api/messages/counts?mailboxId=a"))).body;
++	assert.deepEqual(counts.folders.archived, { total: 1, unread: 1 });
++	assert.deepEqual(counts.customFolders.f, { total: 2, unread: 2 });
++	assert.equal(counts.folders.inbox.total, 1);
++});
 --- a/tests/masked-aliases.test.mjs
 +++ b/tests/masked-aliases.test.mjs
 @@ -218,6 +218,27 @@
