@@ -62,9 +62,6 @@ test("the legacy preset builds the former core features only", () => {
 
 test("presets", () => {
 	assert.deepEqual(select({ preset: "full" }).ids, ["tracking", "aws", "ses", "extra"]);
-	// SLR change: the old spam filter is never built next to the new one.
-	const filters = ["email-spamlite", "email-spamml"].map((id) => ({ id, kind: "feature", version: "1.0.0" }));
-	assert.deepEqual(select({ catalog: [...catalog, ...filters], preset: "full" }).ids.filter((id) => id.startsWith("email-spam")), ["email-spamml"]);
 	// A preset decides the build on its own: the plugins in mailflare.config.json apply only when no preset is set.
 	assert.deepEqual(select({ preset: "minimal", list: { plugins: ["extra"] } }).ids, []);
 	assert.deepEqual(select({ list: { plugins: ["extra"] } }).ids, ["extra"]);

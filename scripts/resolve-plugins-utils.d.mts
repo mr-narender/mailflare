@@ -1,6 +1,7 @@
 export const DEFAULT_PLUGINS: Record<string, string>;
 export const DEFAULT_CONFIG: { entry: string; plugins: Record<string, string> };
 export const DEFAULT_CONFIG_TEXT: string;
+export const REMOVED_PLUGINS: string[];
 export function satisfies(version: string, range: string | undefined): boolean;
 export function dependencyMap(value: unknown, what?: string): Record<string, string>;
 

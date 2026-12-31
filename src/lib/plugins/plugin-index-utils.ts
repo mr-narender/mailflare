@@ -1,4 +1,4 @@
-import { dependencyMap } from "../../../scripts/resolve-plugins-utils.mjs";
+import { dependencyMap, REMOVED_PLUGINS } from "../../../scripts/resolve-plugins-utils.mjs";
 import type { CatalogPlugin } from "./list-types";
 import type { PluginIndexApp, PluginIndexEntry } from "./plugin-index-types";
 import { versionOfTag } from "./releases-utils";
@@ -31,7 +31,7 @@ export function parsePluginIndex(data: unknown): Map<string, PluginIndexEntry> |
 		const id = text(item?.id, 60);
 		const repository = text(item?.repository, 120);
 		const version = versionOfTag(text(item?.version, 40) ?? "");
-		if (!id || !ID.test(id) || !repository || !/^[\w.-]+\/[\w.-]+$/.test(repository) || !version) continue;
+		if (!id || !ID.test(id) || REMOVED_PLUGINS.includes(id) || !repository || !/^[\w.-]+\/[\w.-]+$/.test(repository) || !version) continue;
 		const kind = KINDS.find((candidate) => candidate === item.kind) ?? "feature";
 		const icon = text(item.icon, 300);
 		try {
