@@ -2,6 +2,7 @@ import type { SessionUser } from "@/lib/auth/types";
 import type { ParsedEmail } from "@/lib/email/parse";
 import type { MailboxAccessLevel } from "@/lib/mailboxes/types";
 import type { SpamSignalsEvent } from "@mailflare/plugin-sdk";
+import type { SpamListMail } from "./lists-utils";
 
 export type SpamStrictness = "relaxed" | "normal" | "strict";
 export type SpamVerdict = "inbox" | "suspicious" | "spam";
@@ -39,6 +40,8 @@ export type SpamAnalysisInput = {
 	intelligenceProvider?: SpamIntelligenceProvider;
 	/** Signals from plugins (`email:spamSignals`), already checked and limited. */
 	pluginSignals?: (event: SpamSignalsEvent) => Promise<SpamSignal[]>;
+	/** What the subscribed spam lists and the admin's own list say (`lists.ts`); it never throws. */
+	checkLists?: (mail: SpamListMail, trusted: boolean) => Promise<{ own: string | null; signals: SpamSignal[] }>;
 };
 
 export type SpamAnalysisResult = {

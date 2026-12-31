@@ -7,6 +7,7 @@ import {
   Globe2,
   Activity,
   Settings,
+  Shield,
   Palette,
   Users,
   KeyRound,
@@ -59,6 +60,7 @@ const administrationSection: AdminSectionLinks = {
   labelKey: "admin.nav.administration",
   links: [
     { href: "/agent", labelKey: "admin.nav.agent", icon: Sparkles, permission: "primary" },
+    { href: "/spam-filter", labelKey: "Spam lists" as TranslationKey, icon: Shield, permission: "primary" },
     { href: "/updates", labelKey: "admin.nav.system", icon: Puzzle, permission: "primary" },
     { href: "/activity", labelKey: "admin.nav.activity", icon: Activity, permission: "primary" },
     { href: "/backups", labelKey: "admin.nav.backups", icon: Database, permission: "primary" },

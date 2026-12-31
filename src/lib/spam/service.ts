@@ -9,6 +9,7 @@ import type { MailboxAccessLevel } from "@/lib/mailboxes/types";
 import { emitSpamFeedback, getSpamEngine } from "@/lib/plugins/host";
 import { applyBasicSpamFeedback } from "./basic-feedback";
 import { analyzeSpam as analyzeBasic } from "./engine";
+import { checkSpamLists } from "./lists";
 import { getSpamIntelligenceConfig } from "./settings";
 import type { SpamAnalysisInput, SpamAnalysisResult, SpamClassification } from "./types";
 
@@ -17,7 +18,7 @@ export async function analyzeSpam(env: CloudflareEnv, input: SpamAnalysisInput):
 	const engine = await getSpamEngine(env);
 	if (engine) return engine.analyze(env, input);
 	const { brands } = await getSpamIntelligenceConfig(env);
-	return analyzeBasic(getDb(env), { ...input, brands });
+	return analyzeBasic(getDb(env), { ...input, brands, checkLists: (mail, trusted) => checkSpamLists(env, mail, trusted) });
 }
 
 /** Lets the engine remember a delivered message's sender. */

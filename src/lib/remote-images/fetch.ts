@@ -137,7 +137,7 @@ function signatureMatches(contentType: string, bytes: Uint8Array): boolean {
 	}
 }
 
-async function readLimitedBody(response: Response, maxBytes: number): Promise<Uint8Array> {
+export async function readLimitedBody(response: Response, maxBytes: number): Promise<Uint8Array> {
 	const declaredLength = Number(response.headers.get("content-length"));
 	if (Number.isFinite(declaredLength) && declaredLength > maxBytes) {
 		await response.body?.cancel().catch(() => undefined);
