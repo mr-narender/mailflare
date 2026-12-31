@@ -226,6 +226,25 @@ test("chat receives pagination correction guidance and can retry with a null cur
 	assert.equal(JSON.parse(requests[2].messages.filter((message) => message.tool_calls?.length).at(-1).tool_calls[0].function.arguments).cursor, null);
 });
 
+test("the model is told about an open email, and only about one the user may read", async (t) => {
+	const context = await paginationContext(t);
+	const asked = [];
+	const server = createServer(async (request, response) => {
+		let raw = "";
+		for await (const chunk of request) raw += chunk;
+		asked.push(JSON.parse(raw).messages.at(-1).content);
+		response.writeHead(200, { "Content-Type": "text/event-stream" });
+		response.end(`data: ${JSON.stringify({ id: "open", object: "chat.completion.chunk", created: 1, model: "test-model", choices: [{ index: 0, delta: { role: "assistant", content: "OK" }, finish_reason: "stop" }] })}\n\ndata: [DONE]\n\n`);
+	});
+	await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+	t.after(() => server.close());
+	context.env = { ...context.env, AI_BASE_URL: `http://127.0.0.1:${server.address().port}/v1`, AI_API_KEY: "test", AI_MODEL: "test-model" };
+	for (const open of ["email-1", undefined, "foreign-email", "private-draft"]) await new Response((await createAgentChatStream(context, "Summarize this", undefined, undefined, undefined, open)).stream).text();
+	assert.deepEqual(asked.map((content) => JSON.stringify(content).includes("get_current_email")), [true, false, false, false]);
+	// The note is for the model only and never lands in the saved chat.
+	assert.equal(context.env.DB.db.prepare("SELECT count(*) AS n FROM agent_chat_messages WHERE content LIKE '%get_current_email%'").get().n, 0);
+});
+
 test("email pagination does not skip messages that share a created_at second", async (t) => {
 	const context = await paginationContext(t);
 	context.env.DB.db.exec(`
