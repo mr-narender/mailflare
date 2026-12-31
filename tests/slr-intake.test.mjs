@@ -79,3 +79,25 @@ test("a rule stars and marks new mail as read without an alert, and never-Spam n
 	assert.equal(last().status, "spam");
 	assert.equal(last().read, 0);
 });
+
+test("an answer in a muted conversation is archived without an alert", async (t) => {
+	const { deliver, raw, sent } = await fixture(t);
+	const quiet = console.info; console.info = () => {};
+	t.after(() => { console.info = quiet; });
+	await deliver("Ann <ann@x.test>");
+	const first = raw.prepare("SELECT thread_id, provider_message_id FROM messages").get();
+	raw.exec("INSERT INTO folders (id, user_id, mailbox_id, name, created_at) VALUES ('m', 'admin', 'box', 'Muted', 1)");
+	raw.prepare("INSERT INTO conversation_labels (id, folder_id, mailbox_id, thread_key, created_at) VALUES ('l', 'm', 'box', ?, 1)").run(first.thread_id);
+	sent.length = 0;
+	const last = () => raw.prepare("SELECT status, read FROM messages ORDER BY rowid DESC LIMIT 1").get();
+	const answer = `In-Reply-To: ${first.provider_message_id}\r\nReferences: ${first.provider_message_id}\r\n`;
+	await deliver("Ann <ann@x.test>", answer);
+	assert.deepEqual({ ...last() }, { status: "archived", read: 0 });
+	assert.deepEqual(sent.map((entry) => entry.body.type), ["revision"]);
+	// Another conversation, and the same one after unmuting, arrive as usual.
+	await deliver("Bob <bob@x.test>");
+	assert.equal(last().status, "received");
+	raw.exec("DELETE FROM conversation_labels");
+	await deliver("Ann <ann@x.test>", answer);
+	assert.equal(last().status, "received");
+});
