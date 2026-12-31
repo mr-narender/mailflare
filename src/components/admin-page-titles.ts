@@ -13,6 +13,7 @@ export const adminPageTitles: Record<string, TranslationKey> = {
 	"/api-keys": "admin.section.apiKeysTitle",
 	"/general": "admin.nav.general",
 	"/agent": "admin.nav.agent",
+	"/spam-filter": "Spam lists" as TranslationKey,
 	"/accounts": "admin.nav.accounts",
 	"/activity": "admin.nav.activity",
 	"/backups": "admin.nav.backups",

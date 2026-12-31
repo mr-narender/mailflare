@@ -38,9 +38,12 @@ export async function analyzeSpam(db: AppDatabase, input: SpamAnalysisInput): Pr
 		? await analyzeSenderHistory(db, { mailboxId: input.mailboxId, sender, contactSource: contact?.source, authenticated: !authPolicyReason && failed.has("dmarc_passed") })
 		: { signals: [], known: false, reported: false };
 	signals.push(...history.signals);
+	const { subject, fromAddr, replyTo, text, html, attachments } = input.message;
+	const facts = { address: sender, verified: !authPolicyReason && failed.has("dmarc_passed"), known: history.known || isOnBrandDomain(sender, input.brands), reported: history.reported };
+	const lists = await input.checkLists?.({ sender, text, html }, facts.verified && facts.known && !facts.reported);
+	if (lists?.own) return { score: 100, verdict: "spam", signals: [{ id: "own_spam_list", score: 100, reason: lists.own }], fingerprint: "" };
+	signals.push(...lists?.signals ?? []);
 	if (input.pluginSignals) {
-		const { subject, fromAddr, replyTo, text, html, attachments } = input.message;
-		const facts = { address: sender, verified: !authPolicyReason && failed.has("dmarc_passed"), known: history.known || isOnBrandDomain(sender, input.brands), reported: history.reported };
 		signals.push(...await input.pluginSignals({ mailboxId: input.mailboxId, subject, from: fromAddr ?? input.envelopeFrom, replyTo, text, html, attachments: attachments.map(({ filename, type }) => ({ filename, type })), sender: facts }).catch(() => []));
 	}
 	const total = () => signals.reduce((sum, signal) => sum + signal.score, 0);

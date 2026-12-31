@@ -42,6 +42,16 @@ A passed SPF, DKIM or DMARC check only proves the sending domain, and spammers p
 
 To protect your own brand names from lookalike senders, list them under **Admin → Email → General → Brands**.
 
+## Spam lists
+
+**Admin → Spam lists** (primary admin) holds public lists of bad domains and email addresses, and your own list.
+
+- **Subscribed lists** are downloaded once a day. Add any public `https://` list with one domain or address per line, a hosts file, or `||domain^` lines. Check that its terms allow your use.
+- A sender or a link in the mail on one list adds 45 points, each further list 35. A proven sender you know gets 15 in total, so a list alone does not send them to Spam.
+- **Your own list** always wins: mail from an entry, or with a link to it, goes to Spam.
+- A domain also covers its subdomains. Names that many people share, such as `gmail.com` or `github.io`, never count as a whole.
+- If a download fails, the last good copy stays in use and the page shows the reason. Mail never waits for a download.
+
 ## Privacy
 
 Message bodies never leave your installation. SpamML sends nothing out.
