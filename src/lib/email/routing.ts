@@ -361,7 +361,8 @@ export async function resolveInboxRuleDestination(
 			return { status: rule.action, folderId: null };
 		}
 
-		if (!rule.folderId) continue;
+		// SLR change: a rule without a folder keeps the mail in the Inbox, so an exception can go before a wider rule.
+		if (!rule.folderId) return { status: "received", folderId: null };
 		const folderId = await getRuleFolderId(db, rule.folderId, input.mailboxId);
 		if (!folderId) continue;
 		return { status: "received", folderId };

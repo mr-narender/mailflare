@@ -1,6 +1,8 @@
+diff --git a/src/pages/(settings)/components/inbox-rules-types.d.ts b/src/pages/(settings)/components/inbox-rules-types.d.ts
+index 7d3f589..2d0be7c 100644
 --- a/src/pages/(settings)/components/inbox-rules-types.d.ts
 +++ b/src/pages/(settings)/components/inbox-rules-types.d.ts
-@@ -6,8 +6,8 @@
+@@ -6,8 +6,8 @@ export type RuleFolder = {
  export type InboxRule = {
  	id: string;
  	pattern: string;
@@ -11,7 +13,7 @@
  	matchValue: string;
  	action: "store" | "forward" | "reject" | "spam" | "trash";
  	folderId: string | null;
-@@ -18,8 +18,8 @@
+@@ -18,8 +18,8 @@ export type InboxRule = {
  
  export type InboxRuleInput = {
  	mailboxId: string;
@@ -22,9 +24,11 @@
  	matchValue: string;
  	destination: string;
  	forwardTo?: string;
+diff --git a/src/pages/(settings)/components/inbox-rules-utils.ts b/src/pages/(settings)/components/inbox-rules-utils.ts
+index 0d6dea6..1e572f2 100644
 --- a/src/pages/(settings)/components/inbox-rules-utils.ts
 +++ b/src/pages/(settings)/components/inbox-rules-utils.ts
-@@ -48,6 +48,7 @@
+@@ -48,6 +48,7 @@ export async function deleteInboxRule(ruleId: string) {
  }
  
  export function getRuleFieldLabel(field: string, t: Translator = defaultTranslator): string {
@@ -32,7 +36,7 @@
  	if (field === "content") return t("rules.field.content");
  	if (field === "title") return t("rules.field.title");
  	if (field === "mail_type") return t("rules.field.mailType");
-@@ -55,6 +56,7 @@
+@@ -55,10 +56,11 @@ export function getRuleFieldLabel(field: string, t: Translator = defaultTranslat
  }
  
  export function getRuleOperatorLabel(operator: string, t: Translator = defaultTranslator): string {
@@ -40,9 +44,16 @@
  	return operator === "exact" ? t("rules.operator.exact") : t("rules.operator.contains");
  }
  
+ export function getInboxRuleDestination(rule: Pick<InboxRule, "action" | "folderId">): string {
+ 	if (rule.action === "spam" || rule.action === "trash" || rule.action === "forward") return rule.action;
+-	return rule.folderId ? `folder:${rule.folderId}` : "";
++	return rule.folderId ? `folder:${rule.folderId}` : "inbox";
+ }
+diff --git a/src/pages/(settings)/components/inbox-rules.tsx b/src/pages/(settings)/components/inbox-rules.tsx
+index 2de19f9..e49ac55 100644
 --- a/src/pages/(settings)/components/inbox-rules.tsx
 +++ b/src/pages/(settings)/components/inbox-rules.tsx
-@@ -49,7 +49,7 @@
+@@ -49,7 +49,7 @@ export function useInboxRules() {
    const [matchField, setMatchField] = useState<InboxRule["matchField"]>(
      "email",
    );
@@ -51,7 +62,17 @@
      "contains",
    );
    const [matchValue, setMatchValue] = useState("");
-@@ -174,6 +174,7 @@
+@@ -118,7 +118,8 @@ export function useInboxRules() {
+     }
+     if (rule.action === "spam") return t("navigation.spam");
+     if (rule.action === "trash") return t("navigation.trash");
+-    return folderMap.get(rule.folderId ?? "") ?? t("rules.unknownFolder");
++    if (!rule.folderId) return t("navigation.inbox");
++    return folderMap.get(rule.folderId) ?? t("rules.unknownFolder");
+   }
+ 
+   function openCreateDialog() {
+@@ -174,6 +175,7 @@ export function useInboxRules() {
                    onChange={(event) => {
                      const next = event.target.value as InboxRule["matchField"];
                      setMatchField(next);
@@ -59,7 +80,7 @@
                      // "Newsletter or promotional mail" is a yes/no condition: no text to enter.
                      if (next === "mail_type") {
                        setMatchOperator("contains");
-@@ -188,6 +189,7 @@
+@@ -188,6 +190,7 @@ export function useInboxRules() {
                    }}
                  >
                    <option value="email">{t("rules.field.email")}</option>
@@ -67,7 +88,7 @@
                    <option value="content">{t("rules.field.content")}</option>
                    <option value="title">{t("rules.field.title")}</option>
                    <option value="mail_type">{t("rules.field.mailType")}</option>
-@@ -202,11 +204,12 @@
+@@ -202,11 +205,12 @@ export function useInboxRules() {
                    id="matchOperator"
                    value={matchOperator}
                    onChange={(event) =>
@@ -81,6 +102,16 @@
                  </RoutingRuleSelect>
                </div>
                )}
+@@ -239,6 +243,7 @@ export function useInboxRules() {
+                   {matchField !== "content" && (
+                     <option value="forward">{t("rules.forwardOption")}</option>
+                   )}
++                  <option value="inbox">{t("navigation.inbox")}</option>
+                   <option value="spam">{t("navigation.spam")}</option>
+                   <option value="trash">{t("navigation.trash")}</option>
+                   {(folders.data?.folders ?? []).map((folder) => (
+diff --git a/src/routes/mailboxes/[id]/aliases/route.ts b/src/routes/mailboxes/[id]/aliases/route.ts
+index d58aec1..3408e43 100644
 --- a/src/routes/mailboxes/[id]/aliases/route.ts
 +++ b/src/routes/mailboxes/[id]/aliases/route.ts
 @@ -1,8 +1,8 @@
@@ -94,7 +125,7 @@
  import { requireUser } from "@mailflare/plugin-sdk/host/lib/auth/cookies";
  import { getEnv } from "@mailflare/plugin-sdk/host/lib/cloudflare";
  import { deleteEmailRoutingRuleForAddress, ensureEmailRoutingRuleToWorker } from "@mailflare/plugin-sdk/host/lib/cloudflare-api";
-@@ -23,7 +23,7 @@
+@@ -23,7 +23,7 @@ async function getManagedMailbox(
  	if (!access?.canManage) return null;
  	const db = getDb(env);
  	const [mailbox] = await db
@@ -103,7 +134,7 @@
  		.from(mailboxes)
  		.where(eq(mailboxes.id, mailboxId))
  		.limit(1);
-@@ -47,6 +47,47 @@
+@@ -47,6 +47,47 @@ function generateMaskedLocalPart(): string {
  	return Array.from(bytes, (byte) => MASKED_ALPHABET[byte % MASKED_ALPHABET.length]).join("");
  }
  
@@ -151,7 +182,7 @@
  /** An alias is a new address, so it follows the same rule as creating a mailbox on the domain. */
  function canCreateAddressesOn(user: Awaited<ReturnType<typeof requireUser>>, domainOwnerId: string) {
  	return domainOwnerId === user.id || (user.canManageMailboxes && !!user.createdByUserId && domainOwnerId === user.createdByUserId);
-@@ -197,6 +238,9 @@
+@@ -197,6 +238,9 @@ async function postHandler(request: Request, { params }: MailboxRouteParams) {
  		}
  	}
  
@@ -161,7 +192,7 @@
  	const aliases = await listMailboxAliases(db, id);
  	return NextResponse.json({ aliases });
  }
-@@ -305,6 +349,8 @@
+@@ -305,6 +349,8 @@ async function deleteHandler(request: Request, { params }: MailboxRouteParams) {
  	}
  
  	await db.delete(mailboxAliases).where(eq(mailboxAliases.id, aliasId));
@@ -170,9 +201,11 @@
  	const aliases = await listMailboxAliases(db, id);
  	return NextResponse.json({ aliases });
  }
+diff --git a/src/routes/messages/counts/route.ts b/src/routes/messages/counts/route.ts
+index 13e9f80..c5e4a35 100644
 --- a/src/routes/messages/counts/route.ts
 +++ b/src/routes/messages/counts/route.ts
-@@ -7,6 +7,7 @@
+@@ -7,6 +7,7 @@ import { getCurrentUser } from "@mailflare/plugin-sdk/host/lib/auth/cookies";
  import { getEnv } from "@mailflare/plugin-sdk/host/lib/cloudflare";
  import { scheduledMessageCondition } from "@mailflare/plugin-sdk/host/lib/email/scheduled";
  import { draftsVisibleTo } from "@mailflare/plugin-sdk/host/lib/email/draft-access";
@@ -180,7 +213,7 @@
  import { countInboxLabels } from "@mailflare/plugin-sdk/host/lib/labels/service";
  import { activePromotionModes, applyPromotionCounts, buildMessageCounts } from "./utils";
  import { loadPromotionModes } from "@mailflare/plugin-sdk/host/lib/promotions/settings";
-@@ -47,7 +48,7 @@
+@@ -47,7 +48,7 @@ async function getHandler(request: Request) {
  	conditions.push(draftsVisibleTo(user.id));
  
  	// None of these needs another's result, and each can be a network round trip.
@@ -189,7 +222,7 @@
  		db
  			.select({
  				mailboxId: messages.mailboxId,
-@@ -73,9 +74,20 @@
+@@ -73,9 +74,20 @@ async function getHandler(request: Request) {
  			),
  		countInboxLabels(db, and(...conditions)!),
  		loadPromotionModes(db, mailboxIds),
@@ -210,9 +243,11 @@
  	for (const [id, labelCount] of Object.entries(labelCounts)) {
  		const current = counts.customFolders[id] ?? { total: 0, unread: 0 };
  		current.total += labelCount.total;
+diff --git a/src/routes/messages/navigation/route.ts b/src/routes/messages/navigation/route.ts
+index 15777ba..bcb624e 100644
 --- a/src/routes/messages/navigation/route.ts
 +++ b/src/routes/messages/navigation/route.ts
-@@ -9,7 +9,7 @@
+@@ -9,7 +9,7 @@ import { messages } from "@mailflare/plugin-sdk/host/db/schema";
  import { getCurrentUser } from "@mailflare/plugin-sdk/host/lib/auth/cookies";
  import { getEnv } from "@mailflare/plugin-sdk/host/lib/cloudflare";
  import { categoryScopeCondition } from "@mailflare/plugin-sdk/host/lib/promotions/settings";
@@ -221,7 +256,7 @@
  import { getMailboxAccessLevel, listAccessibleMailboxIds } from "@mailflare/plugin-sdk/host/lib/mailboxes/access";
  import { scopeUnifiedMailboxes } from "@mailflare/plugin-sdk/host/lib/plugins/host";
  import type { MessageFolder } from "@mailflare/plugin-sdk/host/hooks/types";
-@@ -57,12 +57,13 @@
+@@ -57,12 +57,13 @@ async function getHandler(request: Request) {
  
  	if (folder === "inbox") {
  		conditions.push(eq(messages.direction, "inbound"));
@@ -237,7 +272,7 @@
  			if (hidden) conditions.push(hidden);
  		}
  	} else if (folder === "promotions") {
-@@ -87,6 +88,8 @@
+@@ -87,6 +88,8 @@ async function getHandler(request: Request) {
  	}
  	if (folderId) conditions.push(eq(messages.folderId, folderId));
  	if (labelId) conditions.push(hasLabelId(labelId));
@@ -246,9 +281,11 @@
  
  	const { rows, hasNewer, hasOlder } = await loadNavigationRows(db, conditions, around, windowSize);
  
+diff --git a/src/routes/messages/route.ts b/src/routes/messages/route.ts
+index cfba9c7..5672762 100644
 --- a/src/routes/messages/route.ts
 +++ b/src/routes/messages/route.ts
-@@ -20,7 +20,7 @@
+@@ -20,7 +20,7 @@ import { getMessageListColumns, loadConversationPage } from "./utils";
  import type { ListMessage } from "./types";
  import { decorateMessageList } from "@mailflare/plugin-sdk/host/lib/plugins/host";
  import { summarizeNotesForRows } from "@mailflare/plugin-sdk/host/lib/notes/service";
@@ -257,7 +294,7 @@
  import { labelsForRows } from "@mailflare/plugin-sdk/host/lib/labels/service";
  import { isMissingTableError } from "@mailflare/plugin-sdk/host/lib/database-errors";
  import { parseLimit, parseOffset } from "@mailflare/plugin-sdk/host/lib/api/query-params";
-@@ -90,8 +90,14 @@
+@@ -90,8 +90,14 @@ async function getHandler(request: Request) {
  	if (labelId) {
  		conditions.push(hasLabelId(labelId));
  	}
@@ -273,7 +310,7 @@
  	}
  	// Composer templates are stored as messages but never listed.
  	if (status !== "template") {
-@@ -101,7 +107,7 @@
+@@ -101,7 +107,7 @@ async function getHandler(request: Request) {
  		conditions.push(isNull(messages.folderId));
  		conditions.push(or(isNull(messages.snoozedUntil), lte(messages.snoozedUntil, new Date()))!);
  		// Promotions is its own view, only for mailboxes that turned it on; the Inbox hides what `separate` mailboxes moved there.
@@ -282,7 +319,7 @@
  		if (hidden) conditions.push(hidden);
  	}
  	if (starred === "true") {
-@@ -126,7 +132,7 @@
+@@ -126,7 +132,7 @@ async function getHandler(request: Request) {
  				eq(other.threadId, messages.threadId),
  				eq(other.mailboxId, messages.mailboxId),
  				eq(other.read, false),
@@ -291,9 +328,11 @@
  				isNull(other.folderId),
  				or(isNull(other.snoozedUntil), lte(other.snoozedUntil, new Date())),
  			))));
+diff --git a/src/system/components/dashboard-nav.tsx b/src/system/components/dashboard-nav.tsx
+index e334bb4..16a9dcf 100644
 --- a/src/system/components/dashboard-nav.tsx
 +++ b/src/system/components/dashboard-nav.tsx
-@@ -10,6 +10,7 @@
+@@ -10,6 +10,7 @@ import {
    Archive,
    BellOff,
    CalendarClock,
@@ -301,7 +340,7 @@
    Clock,
    Edit02,
    FileText,
-@@ -61,7 +62,8 @@
+@@ -61,7 +62,8 @@ import {
    getFolderNavCount,
    moveMessagesToSystemFolder,
  } from "./dashboard-nav-utils";
@@ -311,7 +350,7 @@
  import { ReorderableList } from "./reorderable-list";
  import { readStorage, writeStorage } from "@mailflare/plugin-sdk/host/components/reorderable-list-utils";
  import { SidebarFooter } from "@mailflare/plugin-sdk/host/components/sidebar-footer";
-@@ -92,10 +94,8 @@
+@@ -92,10 +94,8 @@ const links = [
  
  
  // Drafts, Archived, Spam, Trash and Subscriptions start tucked under "More...".
@@ -323,7 +362,7 @@
  
  const subscribeNothing = () => () => {};
  const hydratedOnClient = () => true;
-@@ -123,9 +123,7 @@
+@@ -123,9 +123,7 @@ export function DashboardNav({ className }: { className?: string }) {
    // Storage is read after hydration so the server and first client render agree.
    const hydrated = useSyncExternalStore(subscribeNothing, hydratedOnClient, hydratedOnServer);
    const [moreOpenChoice, setMoreOpen] = useState<boolean | null>(null);
@@ -333,7 +372,7 @@
    const [foldersSectionOpen, toggleFoldersSection] = useSectionOpen("mailflare:nav:folders-section-open");
    const { selectedMailbox, isLoading } = useSelectedMailbox();
    const { counts } = useMessageCounts(selectedMailbox?.id, !isLoading);
-@@ -200,18 +198,12 @@
+@@ -200,18 +198,12 @@ export function DashboardNav({ className }: { className?: string }) {
      setMoreOpen(!moreOpen);
    }
  
@@ -352,7 +391,7 @@
  
    useEffect(() => {
      if (!selectedMailbox?.id) return;
-@@ -349,33 +341,63 @@
+@@ -349,33 +341,68 @@ export function DashboardNav({ className }: { className?: string }) {
      );
    }
  
@@ -399,9 +438,12 @@
 +      {(minimal || foldersSectionOpen) && (
 +        <div className={minimal ? undefined : "pl-6"} onPointerDown={(event) => event.stopPropagation()}>
 +          <NavItem link={minimal ? link : { ...link, label: t("navigation.inbox"), icon: Inbox }} />
-+          {[...folders].sort((a, b) => a.name.localeCompare(b.name)).map((folder) => (
++          {[...folders].sort((a, b) => a.name.localeCompare(b.name)).map((folder) => {
++            // SLR change: "Google/Play" is shown as Play inside the folder Google.
++            const parent = folders.find((other) => folder.name.startsWith(`${other.name}/`));
++            return (
++             <div key={folder.id} className={parent && !minimal ? "pl-5" : undefined}>
 +              <NavItem
-+                key={folder.id}
 +                wrap
 +                boldActive={false}
 +                onEdit={() => openFolderDialog(folder)}
@@ -410,7 +452,7 @@
 +                menuLabel={t("navigation.folderOptions")}
 +                link={{
 +                  href: `/labels/${folder.id}`,
-+                  label: folder.name,
++                  label: parent ? folder.name.slice(parent.name.length + 1) : folder.name,
 +                  icon: Tag,
 +                  preloadMessages: true,
 +                  iconColor: folder.color,
@@ -420,7 +462,9 @@
 +                  },
 +                }}
 +              />
-+          ))}
++             </div>
++            );
++          })}
 +          {!minimal && selectedMailbox && (
              <Dialog open={folderDialogOpen} onOpenChange={(open) => { if (open) openFolderDialog(); else { setFolderDialogOpen(false); setFolderError(null); } }}>
                <DialogTrigger asChild>
@@ -436,7 +480,7 @@
                  </button>
                </DialogTrigger>
                <DialogContent>
-@@ -435,52 +457,26 @@
+@@ -435,52 +462,26 @@ export function DashboardNav({ className }: { className?: string }) {
                </DialogContent>
              </Dialog>
            )}
@@ -505,9 +549,11 @@
      </>
    );
  
+diff --git a/src/system/components/messages/message-folder-configs.ts b/src/system/components/messages/message-folder-configs.ts
+index 2130c18..fb61d26 100644
 --- a/src/system/components/messages/message-folder-configs.ts
 +++ b/src/system/components/messages/message-folder-configs.ts
-@@ -71,8 +71,8 @@
+@@ -71,8 +71,8 @@ export const scheduledFolderConfig: MessageFolderConfig = {
  
  export const archivedFolderConfig: MessageFolderConfig = {
  	folder: "archived",
@@ -518,9 +564,11 @@
  	emptyTextKey: "folder.empty.archived",
  	emptyText: "No archived emails",
  	hrefPrefix: "/archived",
+diff --git a/src/system/components/messages/message-list-row-actions.tsx b/src/system/components/messages/message-list-row-actions.tsx
+index 3431368..b01f988 100644
 --- a/src/system/components/messages/message-list-row-actions.tsx
 +++ b/src/system/components/messages/message-list-row-actions.tsx
-@@ -34,7 +34,8 @@
+@@ -34,7 +34,8 @@ function MessageListRowActionsComponent({ message, folder = "inbox", folderId, o
  	// The row leaves these folders through a state change, so offering the same
  	// move as a secondary action would be a no-op or a misleading duplicate.
  	const canMarkRead = folder !== "spam" && folder !== "trash";
@@ -530,9 +578,11 @@
  	const canArchive = folder === "snoozed";
  	const canTrash = folder !== "spam" && folder !== "trash";
  	const canDeleteForever = folder === "spam" || folder === "trash";
+diff --git a/src/system/lib/incoming/process.ts b/src/system/lib/incoming/process.ts
+index af037be..4563695 100644
 --- a/src/system/lib/incoming/process.ts
 +++ b/src/system/lib/incoming/process.ts
-@@ -23,7 +23,7 @@
+@@ -23,7 +23,7 @@ import { inboundAttachmentLimitReason } from "@mailflare/plugin-sdk/host/lib/ema
  import { inboundMessageId } from "@mailflare/plugin-sdk/host/lib/email/inbound-id";
  import { extractUnsubscribeLinkFromBody, extractUnsubscribeUrlFromRaw } from "@mailflare/plugin-sdk/host/lib/email/unsubscribe";
  import { resolveThreadId } from "@mailflare/plugin-sdk/host/lib/email/threading";
@@ -541,7 +591,7 @@
  import { normalizeMessageId } from "@mailflare/plugin-sdk/host/lib/email/thread-lookup";
  import { analyzeSpam, observeSpamSender } from "@mailflare/plugin-sdk/host/lib/spam/service";
  import { getMailboxNotificationUserIds, notifyUsersOfNewMessage } from "@mailflare/plugin-sdk/host/lib/realtime/utils";
-@@ -87,6 +87,23 @@
+@@ -87,6 +87,23 @@ export async function processInboundMessage(
  		eq(messages.rawR2Key, payload.rawR2Key),
  	)).limit(1);
  	if (stored) {
@@ -565,7 +615,7 @@
  		try {
  			const [existing] = await db.select().from(messages).where(eq(messages.id, stored.id)).limit(1);
  			if (existing && Date.now() - existing.createdAt.getTime() < 30 * 60_000) await scheduleAutoDraft(env, { mailboxId: decision.mailbox.mailboxId, sourceMessageId: existing.id, ownerUserId: decision.mailbox.userId, sender: existing.fromAddr, headers: payload.headers, status: existing.status, folderId: existing.folderId, spamVerdict: existing.spamVerdict, spamAnalysisError: existing.spamAnalysisError });
-@@ -163,7 +180,7 @@
+@@ -163,7 +180,7 @@ export async function processInboundMessage(
  	const status = destination.status === "received" && spamAnalysis?.verdict === "spam"
  		? "spam"
  		: destination.status;
@@ -574,7 +624,7 @@
  	const filedLabelId = status === "spam" || status === "trash" ? null : destination.folderId;
  	const folderId = null;
  	// A contact the database cannot hold (e.g. an over-long address) must not lose the mail.
-@@ -203,6 +220,8 @@
+@@ -203,6 +220,8 @@ export async function processInboundMessage(
  	}
  
  	try {
@@ -583,7 +633,7 @@
  		const inserted = await db.insert(messages).values({
  			id: messageId,
  			userId: decision.mailbox.userId,
-@@ -219,7 +238,7 @@
+@@ -219,7 +238,7 @@ export async function processInboundMessage(
  			textBody: parsed.text,
  			htmlBody: parsed.html,
  			rawR2Key: payload.rawR2Key,
@@ -592,7 +642,7 @@
  			// The From header is forgeable, so mail "from yourself" is not treated as already read.
  			read: false,
  			threadId,
-@@ -234,8 +253,13 @@
+@@ -234,8 +253,13 @@ export async function processInboundMessage(
  			spamAnalyzedAt: spamAnalysis ? new Date() : null,
  			spamAnalysisError,
  		}).onConflictDoNothing().returning({ id: messages.id });
@@ -608,72 +658,3 @@
  		await storeMessageAttachments(env, messageId, parsed.attachments);
  		if (status !== "spam" && status !== "trash") {
  			try {
---- /dev/null
-+++ b/tests/archived-folders.test.mjs
-@@ -0,0 +1,36 @@
-+// SLR change: Archived / Inbox holds only the archived mail that is in no folder.
-+import assert from "node:assert/strict";
-+import test from "node:test";
-+import { call, loadRoutes, request, seed } from "../../../tests/promotions-route-harness.mjs";
-+
-+const m = await loadRoutes("archived-folders", `
-+	export * as list from "./extensions/plugin-app-email/src/routes/messages/route.ts";
-+	export * as navigation from "./extensions/plugin-app-email/src/routes/messages/navigation/route.ts";
-+	export * as counts from "./extensions/plugin-app-email/src/routes/messages/counts/route.ts";
-+`);
-+
-+const ids = (result) => result.body.messages.map((row) => row.id).sort();
-+
-+test("archived mail in a folder is listed and counted only there", async (t) => {
-+	const { db } = await seed(t, m);
-+	db.exec("INSERT INTO folders (id, user_id, mailbox_id, name, created_at) VALUES ('f', 'u', 'a', 'support', 1)");
-+	const insert = db.prepare("INSERT INTO messages (id, user_id, mailbox_id, thread_id, direction, from_addr, to_addr, subject, status, read, created_at) VALUES (?, 'u', 'a', ?, 'inbound', 'x@x.test', 'o@one.test', 'hello', ?, 0, ?)");
-+	insert.run("plain", null, "archived", 1);
-+	insert.run("filed", null, "archived", 2);
-+	insert.run("filed-thread", "thread", "archived", 3);
-+	insert.run("inbox", null, "received", 4);
-+	const label = db.prepare("INSERT INTO conversation_labels (id, folder_id, mailbox_id, thread_key, created_at) VALUES (?, 'f', 'a', ?, 1)");
-+	label.run("l1", "filed");
-+	label.run("l2", "thread");
-+
-+	for (const group of ["", "&group=thread"]) {
-+		assert.deepEqual(ids(await call(m.list.GET, request(`/api/messages?mailboxId=a&status=archived${group}`))), ["plain"]);
-+		assert.deepEqual(ids(await call(m.navigation.GET, request(`/api/messages/navigation?mailboxId=a&folder=archived${group}`))), ["plain"]);
-+	}
-+	assert.deepEqual(ids(await call(m.list.GET, request("/api/messages?mailboxId=a&direction=inbound&status=received&labelId=f"))), ["filed", "filed-thread"]);
-+	assert.deepEqual(ids(await call(m.list.GET, request("/api/messages?mailboxId=a&status=archived&q=from:x@x.test"))), ["filed", "filed-thread", "plain"], "a search looks through all archived mail");
-+	const { counts } = (await call(m.counts.GET, request("/api/messages/counts?mailboxId=a"))).body;
-+	assert.deepEqual(counts.folders.archived, { total: 1, unread: 1 });
-+	assert.deepEqual(counts.customFolders.f, { total: 2, unread: 2 });
-+	assert.equal(counts.folders.inbox.total, 1);
-+});
---- a/tests/masked-aliases.test.mjs
-+++ b/tests/masked-aliases.test.mjs
-@@ -218,6 +218,27 @@
- 	assert.deepEqual(globalThis.ensuredRoutes, [`${created.localPart}@example.test`]);
- });
- 
-+// SLR change
-+test("a new alias gets a folder and a rule; removing it drops the rule and keeps the folder", async () => {
-+	const rules = () => sqlite.prepare("SELECT folder_id FROM routing_rules WHERE mailbox_id = 'm1' AND scope = 'mailbox' AND match_field = 'recipient' AND match_operator = 'exact' AND match_value = 'care@example.test'").all().map((row) => row.folder_id);
-+	const folderIds = () => sqlite.prepare("SELECT id FROM folders WHERE mailbox_id = 'm1' AND name = 'care'").all().map((row) => row.id);
-+	const add = async () => (await (await aliasesRoute.POST(apiRequest("POST", { domainId: "d1", localPart: "care" }), context("m1"))).json()).aliases.find((alias) => alias.localPart === "care").id;
-+
-+	const aliasId = await add();
-+	const [folder] = folderIds();
-+	assert.ok(folder);
-+	assert.deepEqual(rules(), [folder]);
-+
-+	const removed = await aliasesRoute.DELETE(new Request(`https://mail.test/api/mailboxes/m1/aliases?aliasId=${aliasId}`, { method: "DELETE" }), context("m1"));
-+	assert.equal(removed.status, 200);
-+	assert.deepEqual(rules(), []);
-+
-+	await add();
-+	assert.deepEqual(folderIds(), [folder], "the folder is used again");
-+	assert.deepEqual(rules(), [folder]);
-+	setup();
-+});
-+
- test("POST supports a manually chosen masked alias", async () => {
- 	const res = await aliasesRoute.POST(apiRequest("POST", { domainId: "d1", localPart: "burner", masked: true, label: "Burner" }), context("m1"));
- 	assert.equal(res.status, 200);
