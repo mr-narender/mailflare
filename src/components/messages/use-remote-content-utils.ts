@@ -1,10 +1,11 @@
 import { AUTH_SESSION_CHANGED_EVENT, authFetch } from "@/lib/auth/client";
+import { parseSpamSignals } from "./spam-score-details-utils";
 
 export type RemoteContentMode = "ask" | "new_sender" | "allow";
 
 export type RemoteContentPolicy = {
 	mode: RemoteContentMode;
-	/** Only reported for `new_sender`, and only when a sender was asked about. */
+	/** Only reported when a sender was asked about, and never for `allow`. */
 	senderAllowed?: boolean;
 };
 
@@ -27,11 +28,16 @@ function clearRemoteContentPolicies() {
 
 if (typeof window !== "undefined") window.addEventListener(AUTH_SESSION_CHANGED_EVENT, clearRemoteContentPolicies);
 
+/** False when this mail was checked and did not prove its sender (DMARC): anyone can write an allowed address into From. Copied old mail was never checked. */
+export function isProvenSender(spamSignals: string | null | undefined): boolean {
+	return !spamSignals || parseSpamSignals(spamSignals).some((signal) => signal.id === "dmarc_passed");
+}
+
 /** Spam never loads remote content on its own, whatever the setting. */
-export function shouldAutoLoadRemote(policy: RemoteContentPolicy | null, spam: boolean): boolean {
+export function shouldAutoLoadRemote(policy: RemoteContentPolicy | null, spam: boolean, proven = true): boolean {
 	if (!policy || spam) return false;
 	if (policy.mode === "allow") return true;
-	return policy.mode === "new_sender" && policy.senderAllowed === true;
+	return policy.senderAllowed === true && (policy.mode === "new_sender" || proven);
 }
 
 async function readPolicy(response: Response, fallback: string): Promise<RemoteContentPolicy> {
@@ -41,7 +47,7 @@ async function readPolicy(response: Response, fallback: string): Promise<RemoteC
 }
 
 export function loadRemoteContentPolicy(sender?: string): Promise<RemoteContentPolicy> {
-	if (modeForSession && modeForSession.expires > Date.now() && modeForSession.mode !== "new_sender") {
+	if (modeForSession && modeForSession.expires > Date.now() && (!sender || modeForSession.mode === "allow")) {
 		return Promise.resolve({ mode: modeForSession.mode });
 	}
 	const key = sender?.trim().toLowerCase() ?? "";
@@ -86,10 +92,18 @@ export async function updateRemoteContentMode(mode: RemoteContentMode): Promise<
 	return updated.mode;
 }
 
-export async function allowRemoteContentFromSender(sender: string): Promise<void> {
+/** The addresses whose remote content always loads. */
+export async function loadAllowedSenders(): Promise<string[]> {
+	const response = await authFetch(`${ENDPOINT}?list`);
+	const data = (await response.json()) as { senders?: string[] };
+	if (!response.ok || !data.senders) throw new Error("Failed to load the allowed senders");
+	return data.senders;
+}
+
+export async function allowRemoteContentFromSender(sender: string, allowed = true): Promise<void> {
 	const version = generation;
 	const response = await authFetch(ENDPOINT, {
-		method: "POST",
+		method: allowed ? "POST" : "DELETE",
 		headers: { "Content-Type": "application/json" },
 		body: JSON.stringify({ sender }),
 	});
