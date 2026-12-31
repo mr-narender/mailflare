@@ -13,7 +13,7 @@ jobs:
     # Update Mailflare copies .github/workflows into every installation
     # repository; this keeps the checks from running (and using Actions
     # minutes) there.
-    if: github.repository == 'coworkinc/mailflare'
+    if: github.repository == 'coworkinc/mailflare' || github.repository == 'mr-narender/mailflare'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -43,5 +43,5 @@ jobs:
               mv "$folder" "$link"
             fi
           done
-      - run: node --test tests/*.test.mjs extensions/*/tests/*.test.mjs
+      - run: bash scripts/slr-tests.sh
       - run: npm run build

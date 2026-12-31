@@ -3,9 +3,9 @@ import { eq } from "drizzle-orm";
 import { getEnv } from "@/lib/cloudflare";
 import { getDb } from "@/db";
 import { users } from "@/db/schema";
-import { verifyPassword } from "@/lib/auth/password";
+import { verifyLoginPassword } from "@/lib/auth/password";
 import { loginSchema } from "@/lib/validators";
-import { allowLoginAttempt } from "@/lib/auth/rate-limit";
+import { allowAccountPasswordGuess, allowLoginAttempt } from "@/lib/auth/rate-limit";
 import { verifyTurnstileToken } from "@/lib/auth/turnstile";
 import { readJsonBody } from "@/lib/http/request";
 import { RequestBodyTooLargeError } from "@/lib/http/errors";
@@ -38,11 +38,16 @@ export async function POST(request: Request) {
 		return authError("verification_failed", 400);
 	}
 
+	if (!(await allowAccountPasswordGuess(env, parsed.data.email))) {
+		return authError("rate_limited", 429, { "Retry-After": "60" });
+	}
+
 	const db = getDb(env);
 	const [user] = await db.select().from(users).where(eq(users.email, parsed.data.email)).limit(1);
+	const passwordMatches = await verifyLoginPassword(parsed.data.password, user?.passwordHash);
 	// A passwordless account has no usable password; it still takes the same
 	// generic error so the response cannot be used to enumerate accounts.
-	if (!user || !verifyPassword(parsed.data.password, user.passwordHash)) {
+	if (!user || !passwordMatches) {
 		// Only for an account that exists, and never with what was typed.
 		if (user) await recordActivity(env, { type: "auth.wrong_password", targetUserId: user.id, request });
 		return authError("invalid_credentials", 401);

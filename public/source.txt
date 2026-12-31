@@ -1,0 +1,8 @@
+SLR Mail is Mailflare (https://github.com/coworkinc/mailflare), changed by SLR Software Solutions Inc.
+Our source, with every change: https://github.com/mr-narender/mailflare
+
+Mailflare is under the MIT License, see LICENSE there.
+Its plugins are separate projects that the build downloads (https://github.com/coworkinc, versions in
+scripts/resolve-plugins-utils.mjs), many under the GNU Affero General Public License, version 3.
+We change one of them, the email plugin: our change is plugin-app-email.patch in our source.
+There is no warranty.
