@@ -1,3 +1,4 @@
+import { SlrLogo } from "@/components/slr-logo";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
@@ -56,10 +57,7 @@ export default async function HomePage() {
           className="flex items-center gap-3"
           aria-label={t("home.homeLabel", { app: branding.appName })}
         >
-          <img src={branding.hasCustomIcon ? "/api/branding/icon" : "/icon-96.png"} height={32} width={32} alt="" />
-          <span className="hidden text-base font-semibold tracking-tight sm:inline">
-            {branding.appName}
-          </span>
+          <SlrLogo className="h-10" />
         </Link>
 
         {/* <nav className="hidden items-center gap-6 text-sm font-medium text-neutral-600 md:flex">
