@@ -1124,7 +1124,7 @@ index 3431368..b01f988 100644
  	const canTrash = folder !== "spam" && folder !== "trash";
  	const canDeleteForever = folder === "spam" || folder === "trash";
 diff --git a/src/system/lib/incoming/process.ts b/src/system/lib/incoming/process.ts
-index af037be..8482643 100644
+index af037be..50b00e4 100644
 --- a/src/system/lib/incoming/process.ts
 +++ b/src/system/lib/incoming/process.ts
 @@ -23,7 +23,7 @@ import { inboundAttachmentLimitReason } from "@mailflare/plugin-sdk/host/lib/ema
@@ -1213,14 +1213,12 @@ index af037be..8482643 100644
  		await storeMessageAttachments(env, messageId, parsed.attachments);
  		if (status !== "spam" && status !== "trash") {
  			try {
-@@ -290,8 +317,8 @@ export async function processInboundMessage(
- 		}
+@@ -309,7 +336,7 @@ export async function processInboundMessage(
+ 			contact,
+ 			subject: parsed.subject,
+ 			category,
+-		}), { silent: isSilentPromotion(category, mode) });
++		}), { silent: isSilentPromotion(category, mode) || !!destination.read });
  	}
- 
--	if (status === "spam" || status === "trash") {
--		console.info(`No notification for ${messageId}: filed as ${status}`);
-+	if (status === "spam" || status === "trash" || destination.read) {
-+		console.info(`No notification for ${messageId}: filed as ${destination.read ? "read" : status}`);
- 	} else {
- 		const notificationUserIds = await getMailboxNotificationUserIds(
- 			env,
+ 	// Spam and blocked mail carry an unauthenticated From; consumers acting on it would be fooled.
+ 	if (status !== "spam" && status !== "trash") {
