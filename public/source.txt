@@ -1,4 +1,4 @@
-SLR Mail is Mailflare (https://github.com/coworkinc/mailflare), changed by SLR Software Solutions Inc.
+This app is Mailflare (https://github.com/coworkinc/mailflare), changed by SLR Software Solutions Inc.
 Our source, with every change: https://github.com/mr-narender/mailflare
 
 Mailflare is under the MIT License, see LICENSE there.
