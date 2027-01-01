@@ -72,6 +72,9 @@ test("a mail_type rule matches bulk mail only", () => {
 	const rule = { pattern: "bulk", matchField: "mail_type", matchOperator: "contains", matchValue: "bulk" };
 	const base = { toAddress: "me@one.test", fromAddress: "a@b.test" };
 	assert.equal(m.matchesRule(rule, { ...base, headers: { "list-unsubscribe": "<x>" } }), true);
+	// SLR change: a notification matches too, an out-of-office answer does not.
+	assert.equal(m.matchesRule(rule, { ...base, headers: { "Auto-Submitted": "auto-generated" } }), true);
+	assert.equal(m.matchesRule(rule, { ...base, headers: { "auto-submitted": "auto-replied" } }), false);
 	assert.equal(m.matchesRule(rule, { ...base, headers: { subject: "hi" } }), false);
 	assert.equal(m.matchesRule(rule, base), false);
 	assert.equal(m.matchesRule({ ...rule, matchValue: "*", pattern: "*" }, base), false);

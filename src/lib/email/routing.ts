@@ -3,7 +3,7 @@ import type { AppDatabase } from "@/db";
 import { domains, folders, mailboxAliases, mailboxes, routingRules, users } from "@/db/schema";
 import { getEmailAddress } from "@/lib/email/address";
 import { getMailboxDomainAddresses } from "@/lib/mailboxes/domain-addresses";
-import { isBulkMail, type MailHeaders } from "@/lib/email/bulk-mail";
+import { getMailHeader, isBulkMail, type MailHeaders } from "@/lib/email/bulk-mail";
 import { MAIL_TYPE_BULK } from "@/lib/email/mail-type-rule";
 import { normalizeRecipientLocalPart, parseRecipientAddress } from "@/lib/email/recipient-address";
 import { isBacktrackingRisk, MAX_REGEX_INPUT } from "@/lib/email/rule-regex-utils";
@@ -397,7 +397,9 @@ export function matchesRule(rule: MatchableRule, input: RuleMatchInput): boolean
 function matchesCondition(rule: MatchableRule, input: RuleMatchInput): boolean {
 	// The condition is the field itself ("is bulk mail"); operator and "*" do not apply.
 	if (rule.matchField === "mail_type") {
-		return (rule.matchValue || rule.pattern).trim().toLowerCase() === MAIL_TYPE_BULK && isBulkMail(input.headers).bulk;
+		return (rule.matchValue || rule.pattern).trim().toLowerCase() === MAIL_TYPE_BULK
+			// SLR change: notifications say so in Auto-Submitted. An out-of-office answer ("auto-replied") stays with the person.
+			&& (isBulkMail(input.headers).bulk || getMailHeader(input.headers, "auto-submitted").toLowerCase().startsWith("auto-generated"));
 	}
 	const rawValue = (rule.matchValue || rule.pattern).trim();
 	// "*" is the catch-all pattern used by catch-all and block-everything rules.

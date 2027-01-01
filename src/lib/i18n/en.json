@@ -826,7 +826,7 @@
 	"rules.field.content": "Content",
 	"rules.field.title": "Title",
 	"rules.field.mailType": "Newsletter or promotional mail",
-	"rules.mailTypeHint": "Matches newsletters and marketing mail.",
+	"rules.mailTypeHint": "Matches newsletters, marketing mail and automatic notifications.",
 	"rules.mailTypeHintInfo": "Looks for an unsubscribe or mailing-list header. Some notifications, such as GitHub, carry it too.",
 	"rules.mailTypeUnsafeAction": "Newsletter rules can only move mail to a folder, Spam or Trash, or forward it and keep a copy. Rejecting, or forwarding without a copy, could lose mail.",
 	"rules.operator.contains": "contains",
