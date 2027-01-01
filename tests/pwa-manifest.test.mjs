@@ -65,5 +65,6 @@ test("maskable icon artwork fits inside the safe-zone circle", async () => {
 	for (const [x, y] of [[x0, y0], [x1, y0], [x0, y1], [x1, y1]]) {
 		assert.ok(Math.hypot(x - centre, y - centre) <= 205, `corner ${x},${y} outside the safe zone`);
 	}
-	assert.ok(x1 - x0 > 250, "logo should still fill about 60% of the width");
+	// SLR change: our three bars are taller than wide, so the height is measured.
+	assert.ok(y1 - y0 > 250, "logo should still fill about 60% of the height");
 });
